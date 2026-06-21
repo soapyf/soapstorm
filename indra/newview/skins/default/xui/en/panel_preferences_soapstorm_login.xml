@@ -7,10 +7,10 @@
  left="1"
  top="1"
  width="540"
- label="General"
- name="soapstorm_general">
+ label="Login Options"
+ name="soapstorm_login">
 
-    <!-- ===== Mouselook Zoom ===== -->
+    <!-- ===== Login screen ===== -->
     <text
      type="string"
      length="1"
@@ -21,108 +21,7 @@
      left="10"
      top="10"
      width="520">
-        Mouselook Zoom
-    </text>
-
-    <text
-     type="string"
-     length="1"
-     follows="left|top"
-     height="10"
-     layout="topleft"
-     left="10"
-     name="Mouse Sensitivity Zoomed Label"
-     top_pad="8"
-     width="205">
-        Mouselook zoomed sensitivity:
-    </text>
-    <slider
-     control_name="MouseSensitivityZoomed"
-     follows="left|top"
-     enabled_control="EnableMouselook"
-     height="15"
-     initial_value="10"
-     layout="topleft"
-     show_text="true"
-     can_edit_text="true"
-     decimal_digits="0"
-     left_pad="5"
-     max_val="100"
-     name="mouse_sensitivity_zoomed"
-     tool_tip="Controls how sensitive the mouse is while zoomed in mouselook mode. Lower values make precision aiming easier; higher values allow faster turning. This is applied as a fraction or multiple of your base mouse sensitivity."
-     top_delta="1"
-     width="140" />
-    <button
-     follows="left|top"
-     name="Def_MouseSensitivityZoomed"
-     height="20"
-     label="D"
-     layout="topleft"
-     left_pad="2"
-     top_delta="-2"
-     width="20"
-     tool_tip="Reset to default value">
-        <button.commit_callback
-         function="ResetControl"
-         parameter="MouseSensitivityZoomed"/>
-    </button>
-
-    <text
-     type="string"
-     length="1"
-     follows="left|top"
-     height="10"
-     layout="topleft"
-     left="10"
-     name="MouselookZoomTransition Label"
-     top_pad="12"
-     width="205">
-        Mouselook zoom transition:
-    </text>
-    <slider
-     control_name="MouselookZoomTransitionSpeed"
-     can_edit_text="true"
-     decimal_digits="0"
-     follows="left|top"
-     enabled_control="EnableMouselook"
-     height="15"
-     initial_value="0"
-     layout="topleft"
-     show_text="true"
-     left_pad="5"
-     max_val="1000"
-     min_val="0"
-     name="mouselook_zoom_transition_speed"
-     tool_tip="Sets how long the field-of-view smoothly transitions when zooming in mouselook, in milliseconds. Set to 0 for instant snapping. Higher values produce a gradual cinematic zoom effect (up to 1000 ms via slider, or up to 5000 ms by typing a value directly)."
-     top_delta="1"
-     width="165" />
-    <button
-     follows="left|top"
-     name="Def_MouselookZoomTransitionSpeed"
-     height="20"
-     label="D"
-     layout="topleft"
-     left_pad="2"
-     top_delta="-2"
-     width="20"
-     tool_tip="Reset to default value">
-        <button.commit_callback
-         function="ResetControl"
-         parameter="MouselookZoomTransitionSpeed"/>
-    </button>
-
-    <!-- ===== Viewer ===== -->
-    <text
-     type="string"
-     length="1"
-     follows="left|top"
-     font="SansSerifSmallBold"
-     height="16"
-     layout="topleft"
-     left="10"
-     top_pad="18"
-     width="520">
-        Viewer
+        Login Screen
     </text>
     <check_box
      control_name="FSLocalLoginSplash"
@@ -216,6 +115,20 @@
         <button.commit_callback
          function="Pref.BrowseLoginLogo" />
     </button>
+
+    <!-- ===== Updates ===== -->
+    <text
+     type="string"
+     length="1"
+     follows="left|top"
+     font="SansSerifSmallBold"
+     height="16"
+     layout="topleft"
+     left="10"
+     top_pad="18"
+     width="520">
+        Updates
+    </text>
     <check_box
      control_name="FSNoUpdateReminders"
      follows="left|top"
@@ -225,7 +138,7 @@
      left="10"
      name="no_update_reminders_prefs"
      tool_tip="Suppress optional update prompts. Required updates will still prompt, and automatic installation (if selected in Preferences) still works."
-     top_pad="6"
+     top_pad="8"
      width="500" />
 
 </panel>
