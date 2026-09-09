@@ -50,6 +50,13 @@ void sampleReflectionProbesWater(inout vec3 ambenv, inout vec3 glossenv,
     sampleReflectionProbes(ambenv, glossenv, tc, pos, norm, glossiness, false, amblit_linear);
 }
 
+// <SS:Nexii> Direct tap of the sky / environment along a mirror direction when reflection probes are disabled.
+vec3 ssSampleSkyProbe(vec3 dir, float roughness)
+{
+    vec3 env_vec = env_mat * dir;
+    return srgb_to_linear(texture(environmentMap, env_vec).rgb);
+}
+
 vec4 sampleReflectionProbesDebug(vec3 pos)
 {
     // show nothing in debug display
