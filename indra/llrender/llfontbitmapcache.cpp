@@ -27,6 +27,7 @@
 #include "linden_common.h"
 
 #include "llgl.h"
+#include "llthread.h"
 #include "llfontbitmapcache.h"
 
 LLFontBitmapCache::LLFontBitmapCache()
@@ -74,7 +75,52 @@ LLImageGL *LLFontBitmapCache::getImageGL(EFontGlyphType bitmap_type, U32 bitmap_
     if (bitmap_type >= EFontGlyphType::Count || bitmap_num >= mImageGLVec[bitmap_idx].size())
         return nullptr;
 
-    return mImageGLVec[bitmap_idx][bitmap_num];
+    // Defer GL texture creation and uploads to the main/GL thread so off-thread
+    // glyph metric queries never touch OpenGL without an active context.
+    if (!on_main_thread() || !gGLManager.mInited)
+    {
+        return mImageGLVec[bitmap_idx][bitmap_num];
+    }
+
+    LLImageGL* image_gl = mImageGLVec[bitmap_idx][bitmap_num];
+    LLImageRaw* image_raw = (bitmap_num < mImageRawVec[bitmap_idx].size()) ? mImageRawVec[bitmap_idx][bitmap_num] : nullptr;
+    if (!image_gl)
+    {
+        if (!image_raw)
+        {
+            return nullptr;
+        }
+        LLPointer<LLImageGL> created = new LLImageGL(image_raw, false, false);
+        gGL.getTexUnit(0)->bind(created);
+        created->setFilteringOption(LLTexUnit::TFO_POINT);
+        mImageGLVec[bitmap_idx][bitmap_num] = created;
+        if (bitmap_num < mImageDirtyVec[bitmap_idx].size())
+        {
+            mImageDirtyVec[bitmap_idx][bitmap_num] = false;
+        }
+        return created;
+    }
+
+    if (bitmap_num < mImageDirtyVec[bitmap_idx].size() && mImageDirtyVec[bitmap_idx][bitmap_num])
+    {
+        if (image_raw)
+        {
+            image_gl->setSubImage(image_raw, 0, 0, image_gl->getWidth(), image_gl->getHeight());
+        }
+        mImageDirtyVec[bitmap_idx][bitmap_num] = false;
+    }
+
+    return image_gl;
+}
+
+void LLFontBitmapCache::markDirty(EFontGlyphType bitmap_type, U32 bitmap_num) const
+{
+    const U32 bitmap_idx = static_cast<U32>(bitmap_type);
+    if (bitmap_type >= EFontGlyphType::Count || bitmap_num >= mImageDirtyVec[bitmap_idx].size())
+    {
+        return;
+    }
+    mImageDirtyVec[bitmap_idx][bitmap_num] = true;
 }
 
 
@@ -116,17 +162,14 @@ bool LLFontBitmapCache::nextOpenPos(S32 width, S32& pos_x, S32& pos_y, EFontGlyp
                 image_raw->clear(255, 0);
             }
 
-            // Make corresponding GL image.
-            mImageGLVec[bitmap_idx].emplace_back(new LLImageGL(image_raw, false, false));
-            LLImageGL* image_gl = getImageGL(bitmap_type, bitmap_num);
+            // Reserve corresponding GL image slot; the GL texture itself is created
+            // and uploaded lazily on the main/GL thread in getImageGL().
+            mImageGLVec[bitmap_idx].emplace_back(nullptr);
+            mImageDirtyVec[bitmap_idx].push_back(true);
 
             // Start at beginning of the new image.
             mCurrentOffsetX[bitmap_idx] = 1;
             mCurrentOffsetY[bitmap_idx] = 1;
-
-            // Attach corresponding GL texture. (*TODO: is this needed?)
-            gGL.getTexUnit(0)->bind(image_gl);
-            image_gl->setFilteringOption(LLTexUnit::TFO_POINT); // was setMipFilterNearest(true, true);
         }
         else
         {
@@ -150,9 +193,17 @@ void LLFontBitmapCache::destroyGL()
 {
     for (U32 idx = 0, cnt = static_cast<U32>(EFontGlyphType::Count); idx < cnt; idx++)
     {
-        for (LLImageGL* image_gl : mImageGLVec[idx])
+        for (size_t j = 0; j < mImageGLVec[idx].size(); ++j)
         {
-            image_gl->destroyGLTexture();
+            if (mImageGLVec[idx][j])
+            {
+                mImageGLVec[idx][j]->destroyGLTexture();
+                mImageGLVec[idx][j] = nullptr;
+            }
+            if (j < mImageDirtyVec[idx].size())
+            {
+                mImageDirtyVec[idx][j] = true;
+            }
         }
     }
 }
@@ -163,6 +214,7 @@ void LLFontBitmapCache::reset()
     {
         mImageRawVec[idx].clear();
         mImageGLVec[idx].clear();
+        mImageDirtyVec[idx].clear();
         mCurrentOffsetX[idx] = 1;
         mCurrentOffsetY[idx] = 1;
     }

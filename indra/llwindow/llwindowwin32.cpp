@@ -2390,6 +2390,7 @@ void LLWindowWin32::gatherInput(bool app_has_focus)
         }
     }
 
+    bool had_ime_activity = false;
     {
         LL_PROFILE_ZONE_NAMED_CATEGORY_WIN32("gi - function queue");
         //process any pending functions
@@ -2397,6 +2398,7 @@ void LLWindowWin32::gatherInput(bool app_has_focus)
         while (mFunctionQueue.tryPopBack(curFunc))
         {
             curFunc();
+            had_ime_activity = true;
         }
     }
 
@@ -2416,6 +2418,16 @@ void LLWindowWin32::gatherInput(bool app_has_focus)
         while (mMouseQueue.tryPopBack(curFunc))
         {
             curFunc();
+            had_ime_activity = true;
+        }
+    }
+
+    if (mPreeditor)
+    {
+        const F64 now = LLTimer::getTotalSeconds();
+        if (had_ime_activity || mImeSnapshotDirty || (now - mLastImeSnapshotTime) >= 0.2)
+        {
+            updateImeSnapshot();
         }
     }
 
@@ -3098,11 +3110,13 @@ LRESULT CALLBACK LLWindowWin32::mainWindowProc(HWND h_wnd, UINT u_msg, WPARAM w_
         case WM_IME_REQUEST:
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_WIN32("mwp - WM_IME_REQUEST");
-            if (LLWinImm::isAvailable() && window_imp->mPreeditor)
+            if (LLWinImm::isAvailable())
             {
-                LRESULT result;
-                window_imp->handleImeRequests(w_param, l_param, &result);
-                return result;
+                LRESULT result = 0;
+                if (window_imp->handleImeRequests(w_param, l_param, &result))
+                {
+                    return result;
+                }
             }
             break;
         }
@@ -4561,6 +4575,7 @@ void LLWindowWin32::allowLanguageTextInput(LLPreeditor *preeditor, bool b)
             interruptLanguageTextInput();
         }
         mPreeditor = (b ? preeditor : NULL);
+        updateImeSnapshot();
     }
 
     sLanguageTextInputAllowed = b;
@@ -4674,7 +4689,7 @@ void LLWindowWin32::fillCharPosition(const LLCoordGL& caret, const LLRect& bound
     char_position->rcDocument.bottom = bottom_right.mY;
 }
 
-void LLWindowWin32::fillCompositionLogfont(LOGFONT *logfont)
+void LLWindowWin32::fillCompositionLogfont(LOGFONT *logfont, S32 font_size)
 {
     // Our font is a list of FreeType recognized font files that may
     // not have a corresponding ones in Windows' fonts.  Hence, we
@@ -4720,7 +4735,11 @@ void LLWindowWin32::fillCompositionLogfont(LOGFONT *logfont)
         break;
     }
 
-    if (mPreeditor)
+    if (font_size > 0)
+    {
+        logfont->lfHeight = font_size;
+    }
+    else if (on_main_thread() && mPreeditor)
     {
         logfont->lfHeight = mPreeditor->getPreeditFontSize();
     }
@@ -4801,10 +4820,11 @@ void LLWindowWin32::handleStartCompositionMessage()
 {
     // Let IME know the font to use in feedback UI.
     LOGFONT logfont;
-    fillCompositionLogfont(&logfont);
+    fillCompositionLogfont(&logfont, mPreeditor ? mPreeditor->getPreeditFontSize() : 10);
     HIMC himc = LLWinImm::getContext(mWindowHandle);
     LLWinImm::setCompositionFont(himc, &logfont);
     LLWinImm::releaseContext(mWindowHandle, himc);
+    updateImeSnapshot();
 }
 
 // Handle WM_IME_COMPOSITION message.
@@ -4964,6 +4984,7 @@ void LLWindowWin32::handleCompositionMessage(const U32 indexes)
         // Some IME doesn't query char position after WM_IME_COMPOSITION,
         // so we need to update them actively.
         updateLanguageTextInputArea();
+        updateImeSnapshot();
     }
 }
 
@@ -5002,26 +5023,82 @@ LLWindowCallbacks::DragNDropResult LLWindowWin32::completeDragNDropRequest( cons
     return mCallbacks->handleDragNDrop( this, gl_coord, mask, action, url );
 }
 
+void LLWindowWin32::updateImeSnapshot()
+{
+    ASSERT_MAIN_THREAD();
+
+    ImeSnapshot next;
+    if (mPreeditor)
+    {
+        next.active = true;
+        next.preeditor = mPreeditor;
+        next.font_size = mPreeditor->getPreeditFontSize();
+
+        const LLWString& wtext = mPreeditor->getPreeditString();
+        mPreeditor->getPreeditRange(&next.preedit_pos, &next.preedit_length);
+        mPreeditor->getSelectionRange(&next.select_pos, &next.select_length);
+
+        next.preedit_context = find_context(wtext, next.preedit_pos, next.preedit_length, &next.preedit_context_offset);
+        next.reconvert_context = find_context(wtext, next.select_pos, next.select_length, &next.reconvert_context_offset);
+
+        next.location_valid = mPreeditor->getPreeditLocation(-1, &next.caret_coord, &next.preedit_bounds, &next.control_rect);
+        if (next.location_valid && next.preedit_length > 0)
+        {
+            const S32 max_coords = llmin(next.preedit_length, 256);
+            next.preedit_char_coords.reserve(max_coords + 1);
+            for (S32 pos = 0; pos <= max_coords; ++pos)
+            {
+                LLCoordGL coord;
+                LLRect unused_bounds;
+                LLRect unused_control;
+                if (mPreeditor->getPreeditLocation(pos, &coord, &unused_bounds, &unused_control))
+                {
+                    next.preedit_char_coords.push_back(coord);
+                }
+                else
+                {
+                    break;
+                }
+            }
+        }
+    }
+
+    {
+        LLMutexLock lock(&mImeSnapshotMutex);
+        mImeSnapshot = std::move(next);
+    }
+    mImeSnapshotDirty = false;
+    mLastImeSnapshotTime = LLTimer::getTotalSeconds();
+}
+
 // Handle WM_IME_REQUEST message.
+// Runs on LLWindowWin32Thread, so all reads come from mImeSnapshot instead of
+// touching main-thread UI widgets, fonts, or OpenGL.
 // If it handled the message, returns true.  Otherwise, false.
 // When it handled the message, the value to be returned from
 // the Window Procedure is set to *result.
 
 bool LLWindowWin32::handleImeRequests(WPARAM request, LPARAM param, LRESULT *result)
 {
-    if ( mPreeditor )
+    ImeSnapshot snap;
+    {
+        LLMutexLock lock(&mImeSnapshotMutex);
+        snap = mImeSnapshot;
+    }
+
+    if (snap.active)
     {
         switch (request)
         {
             case IMR_CANDIDATEWINDOW:       // http://msdn2.microsoft.com/en-us/library/ms776080.aspx
             {
-                LLCoordGL caret_coord;
-                LLRect preedit_bounds;
-                mPreeditor->getPreeditLocation(-1, &caret_coord, &preedit_bounds, NULL);
-
                 CANDIDATEFORM *const form = (CANDIDATEFORM *)param;
+                if (!form || !snap.location_valid)
+                {
+                    return false;
+                }
                 DWORD const dwIndex = form->dwIndex;
-                fillCandidateForm(caret_coord, preedit_bounds, form);
+                fillCandidateForm(snap.caret_coord, snap.preedit_bounds, form);
                 form->dwIndex = dwIndex;
 
                 *result = 1;
@@ -5030,48 +5107,59 @@ bool LLWindowWin32::handleImeRequests(WPARAM request, LPARAM param, LRESULT *res
             case IMR_QUERYCHARPOSITION:
             {
                 IMECHARPOSITION *const char_position = (IMECHARPOSITION *)param;
+                if (!char_position || !snap.location_valid)
+                {
+                    return false;
+                }
 
                 // char_position->dwCharPos counts in number of
                 // WCHARs, i.e., UTF-16 encoding units, so we can't simply pass the
                 // number to getPreeditLocation.
+                const S32 preedit_rel = llclamp(snap.preedit_pos - snap.preedit_context_offset, 0, (S32)snap.preedit_context.length());
+                const S32 position = wstring_wstring_length_from_utf16_length(snap.preedit_context, preedit_rel, char_position->dwCharPos);
 
-                const LLWString & wtext = mPreeditor->getPreeditString();
-                S32 preedit, preedit_length;
-                mPreeditor->getPreeditRange(&preedit, &preedit_length);
                 LLCoordGL caret_coord;
-                LLRect preedit_bounds, text_control;
-                const S32 position = wstring_wstring_length_from_utf16_length(wtext, preedit, char_position->dwCharPos);
-
-                if (!mPreeditor->getPreeditLocation(position, &caret_coord, &preedit_bounds, &text_control))
+                if (snap.preedit_length <= 0)
+                {
+                    if (position != 0)
+                    {
+                        LL_WARNS("Window") << "*** IMR_QUERYCHARPOSITON called but getPreeditLocation failed." << LL_ENDL;
+                        return false;
+                    }
+                    caret_coord = snap.caret_coord;
+                }
+                else if (position >= 0 && position < (S32)snap.preedit_char_coords.size())
+                {
+                    caret_coord = snap.preedit_char_coords[position];
+                }
+                else
                 {
                     LL_WARNS("Window") << "*** IMR_QUERYCHARPOSITON called but getPreeditLocation failed." << LL_ENDL;
                     return false;
                 }
 
-                fillCharPosition(caret_coord, preedit_bounds, text_control, char_position);
+                fillCharPosition(caret_coord, snap.preedit_bounds, snap.control_rect, char_position);
 
                 *result = 1;
                 return true;
             }
             case IMR_COMPOSITIONFONT:
             {
-                fillCompositionLogfont((LOGFONT *)param);
+                fillCompositionLogfont((LOGFONT *)param, snap.font_size);
 
                 *result = 1;
                 return true;
             }
             case IMR_RECONVERTSTRING:
             {
-                mPreeditor->resetPreedit();
-                const LLWString & wtext = mPreeditor->getPreeditString();
-                S32 select, select_length;
-                mPreeditor->getSelectionRange(&select, &select_length);
-
-                S32 context_offset;
-                const LLWString context = find_context(wtext, select, select_length, &context_offset);
+                LLPreeditor* const target = snap.preeditor;
+                S32 select = snap.select_pos;
+                S32 select_length = snap.select_length;
+                const S32 context_offset = snap.reconvert_context_offset;
+                const LLWString& context = snap.reconvert_context;
 
                 RECONVERTSTRING * const reconvert_string = (RECONVERTSTRING *)param;
-                const U32 size = fillReconvertString(context, select - context_offset, select_length, reconvert_string);
+                const U32 size = fillReconvertString(context, llclamp(select - context_offset, 0, (S32)context.length()), select_length, reconvert_string);
                 if (reconvert_string)
                 {
                     if (select_length == 0)
@@ -5092,8 +5180,20 @@ bool LLWindowWin32::handleImeRequests(WPARAM request, LPARAM param, LRESULT *res
                             select += context_offset;
                         }
                     }
-                    mPreeditor->markAsPreedit(select, select_length);
                 }
+                const bool apply_preedit = (reconvert_string != nullptr);
+                post([this, target, apply_preedit, select, select_length]()
+                {
+                    if (mPreeditor == target && mPreeditor)
+                    {
+                        mPreeditor->resetPreedit();
+                        if (apply_preedit)
+                        {
+                            mPreeditor->markAsPreedit(select, select_length);
+                        }
+                        updateImeSnapshot();
+                    }
+                });
 
                 *result = size;
                 return true;
@@ -5105,20 +5205,23 @@ bool LLWindowWin32::handleImeRequests(WPARAM request, LPARAM param, LRESULT *res
             }
             case IMR_DOCUMENTFEED:
             {
-                const LLWString & wtext = mPreeditor->getPreeditString();
-                S32 preedit, preedit_length;
-                mPreeditor->getPreeditRange(&preedit, &preedit_length);
-
-                S32 context_offset;
-                LLWString context = find_context(wtext, preedit, preedit_length, &context_offset);
-                preedit -= context_offset;
-                preedit_length = llmin(preedit_length, (S32)context.length() - preedit);
-                if (preedit_length > 0 && preedit >= 0)
+                S32 preedit = snap.preedit_pos - snap.preedit_context_offset;
+                S32 preedit_length = snap.preedit_length;
+                LLWString context = snap.preedit_context;
+                if (preedit >= 0 && preedit <= (S32)context.length())
                 {
-                    // IMR_DOCUMENTFEED may be called when we have an active preedit.
-                    // We should pass the context string *excluding* the preedit string.
-                    // Otherwise, some IME are confused.
-                    context.erase(preedit, preedit_length);
+                    preedit_length = llmin(preedit_length, (S32)context.length() - preedit);
+                    if (preedit_length > 0)
+                    {
+                        // IMR_DOCUMENTFEED may be called when we have an active preedit.
+                        // We should pass the context string *excluding* the preedit string.
+                        // Otherwise, some IME are confused.
+                        context.erase(preedit, preedit_length);
+                    }
+                }
+                else
+                {
+                    preedit = llclamp(preedit, 0, (S32)context.length());
                 }
 
                 RECONVERTSTRING *reconvert_string = (RECONVERTSTRING *)param;

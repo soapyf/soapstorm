@@ -179,11 +179,12 @@ protected:
 
     void    fillCandidateForm(const LLCoordGL& caret, const LLRect& bounds, CANDIDATEFORM *form);
     void    fillCharPosition(const LLCoordGL& caret, const LLRect& bounds, const LLRect& control, IMECHARPOSITION *char_position);
-    void    fillCompositionLogfont(LOGFONT *logfont);
+    void    fillCompositionLogfont(LOGFONT *logfont, S32 font_size = -1);
     U32     fillReconvertString(const LLWString &text, S32 focus, S32 focus_length, RECONVERTSTRING *reconvert_string);
     void    handleStartCompositionMessage();
     void    handleCompositionMessage(U32 indexes);
     bool    handleImeRequests(WPARAM request, LPARAM param, LRESULT *result);
+    void    updateImeSnapshot();
 
     // Additional function to request and hold a high-performance GPU on Windows 10+
     //
@@ -260,6 +261,33 @@ protected:
     LLRect          mLanguageTextInputAreaGL;
 
     LLPreeditor     *mPreeditor;
+
+    // Thread-safe snapshot of active LLPreeditor state populated on the main thread
+    // so synchronous WM_IME_REQUEST callbacks on LLWindowWin32Thread never touch
+    // live UI widgets, fonts, or OpenGL.
+    struct ImeSnapshot
+    {
+        bool active = false;
+        bool location_valid = false;
+        LLPreeditor* preeditor = nullptr;
+        LLCoordGL caret_coord;
+        LLRect preedit_bounds;
+        LLRect control_rect;
+        S32 font_size = 10;
+        LLWString preedit_context;
+        S32 preedit_context_offset = 0;
+        S32 preedit_pos = 0;
+        S32 preedit_length = 0;
+        LLWString reconvert_context;
+        S32 reconvert_context_offset = 0;
+        S32 select_pos = 0;
+        S32 select_length = 0;
+        std::vector<LLCoordGL> preedit_char_coords;
+    };
+    LLMutex         mImeSnapshotMutex;
+    ImeSnapshot     mImeSnapshot;
+    bool            mImeSnapshotDirty = false;
+    F64             mLastImeSnapshotTime = 0.0;
 
     LLDragDropWin32* mDragDrop;
 
