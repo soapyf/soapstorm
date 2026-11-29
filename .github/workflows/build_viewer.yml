@@ -21,6 +21,11 @@ on:
         description: 'Manual builds are not signed by default. Force code signing for this run.'
         required: false
         default: 'false'
+      require_update:
+        description: 'Mark this build as a mandatory update (invisible marker in release notes)'
+        required: false
+        type: boolean
+        default: false
   push:
     branches:
       - "Firestorm*.*.*"
@@ -837,6 +842,7 @@ jobs:
         if: needs.build_matrix.result == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUIRE_UPDATE: ${{ inputs.require_update || 'false' }}
         run: |
           mkdir -p release_assets
           DOWNLOAD_DIR="${{ steps.download.outputs.download-path || 'to_deploy' }}"
@@ -922,6 +928,18 @@ jobs:
               echo "Release $TAG already exists or create failed. Uploading assets with clobber..."
               gh release upload "$TAG" release_assets/* --clobber
             }
+
+          if [[ "${REQUIRE_UPDATE,,}" == "true" ]]; then
+            MARKER="<!-- min_version: ${VIEWER_VERSION}.${VIEWER_BUILD} -->"
+            BODY_FILE=$(mktemp)
+            gh release view "$TAG" --json body --jq '.body // ""' > "$BODY_FILE"
+            if ! grep -qF "min_version:" "$BODY_FILE"; then
+              printf '\n\n%s\n' "$MARKER" >> "$BODY_FILE"
+              gh release edit "$TAG" --notes-file "$BODY_FILE"
+              echo "Added mandatory update marker to release notes: $MARKER"
+            fi
+            rm -f "$BODY_FILE"
+          fi
           echo "GitHub Release published successfully: $TAG"
 
       - name: Reorganise artifacts ready for server upload.
