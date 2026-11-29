@@ -12,6 +12,8 @@
 #include "llviewercontrol.h"
 #include "llsdjson.h"
 #include "llweb.h"
+#include "llviewerwindow.h"
+#include "llwindow.h"
 #include "llappviewer.h"
 #include <boost/json.hpp>
 
@@ -586,9 +588,24 @@ void LLAutoUpdateChecker::openDownloadPage()
 
     std::string downloadUrl = mUpdateInfo["download_url"].asString();
     LL_INFOS("AutoUpdate") << "Opening download page: " << downloadUrl << LL_ENDL;
-    
-    // Open the download URL in the user's default browser
-    LLWeb::loadURL(downloadUrl);
+
+    if (gSavedSettings.getBOOL("DisableExternalBrowser"))
+    {
+        LL_WARNS("AutoUpdate") << "Cannot open update URL because DisableExternalBrowser is enabled." << LL_ENDL;
+        return;
+    }
+
+    // Launch the OS default browser directly and synchronously (bypassing LLWeb::loadURLExternal's
+    // confirmation dialog and SEE_MASK_ASYNCOK) so mandatory updates don't forceQuit() before the
+    // browser opens.
+    if (gViewerWindow && gViewerWindow->getWindow())
+    {
+        gViewerWindow->getWindow()->spawnWebBrowser(LLWeb::escapeURL(downloadUrl), false);
+    }
+    else
+    {
+        LL_WARNS("AutoUpdate") << "No viewer window available to open download URL." << LL_ENDL;
+    }
 }
 
 void LLAutoUpdateChecker::skipThisVersion()
