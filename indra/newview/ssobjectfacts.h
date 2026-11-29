@@ -113,6 +113,9 @@ void ssObjectFactsRequest(LLViewerRegion* regionp, U32 local_id, const LLUUID& o
 // Deliberately does NOT read LLViewerObject::getPhysicsShapeType(): that getter sends an ObjectPhysicsProperties request when the value is unknown (llviewerobject.cpp:7568-7573), so calling it across a region's worth of objects would fire thousands of messages from what reads like a field access. A caller that wants it should ask the object directly and mean it.
 bool ssObjectFactsResolve(LLViewerObject* objectp, SSObjectFacts& out);
 
+// Returns true for live objects that should never be probed (dead, physical, character, temporary, or moving).
+bool ssObjectFactsShouldSkip(const LLViewerObject* objectp);
+
 // Queue a select probe for a live object. Same as the local-id form, for callers that already hold the object.
 void ssObjectFactsRequestFor(LLViewerObject* objectp, bool urgent = false, ss_objfacts_filter_t still_wanted = ss_objfacts_filter_t());
 

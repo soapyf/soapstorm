@@ -1155,6 +1155,8 @@ protected:
 
 private:
     // <SS:Nexii> Projectile ghost probing
+    bool stepGhostProjectileProbe(const F64SecondsImplicit& frame_time,
+                                  const F64Seconds& time_since_last_update);
     void maybeRequestProjectileExistenceCheck(const F64SecondsImplicit& frame_time,
                                               const F64Seconds& time_since_last_update);
     void sendProjectileExistenceProbe();

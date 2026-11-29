@@ -27,6 +27,7 @@
 #include "lltimer.h"
 #include "llviewercontrol.h"
 #include "llviewerobject.h"
+#include "llviewerobjectlist.h"
 #include "llviewerparcelmgr.h"
 #include "llviewerparceloverlay.h"
 #include "llviewerregion.h"
@@ -751,8 +752,13 @@ void SSROCLedger::noteSighting(LLViewerRegion* regionp, U32 local_id, U32 crc, U
     {
         ssParcelFactsRequest(regionp, facts.mPos);
 
+        // Skip physical, temporary, character, or moving objects: ROC never promotes them and probes should not touch live dynamic objects.
+        LLViewerObject* live_obj = gObjectList.findObject(facts.mFullID);
+        const bool skip_facts_probe = ssROCIsDisqualified(facts, flags, blob_len) ||
+                                      (live_obj && ssObjectFactsShouldSkip(live_obj));
+
         // The withdrawal filter is built only where a request would actually be queued. It captures three values and therefore costs a heap allocation, and this path runs thousands of times a second - paying for a functor that the very next line would discard is exactly the kind of cost that does not show up in a profile as itself.
-        if (ssObjectFactsWouldQueue(rs.mHandle, facts.mFullID))
+        if (!skip_facts_probe && ssObjectFactsWouldQueue(rs.mHandle, facts.mFullID))
         {
             const U64       want_handle = rs.mHandle;
             const LLVector3 want_pos    = facts.mPos;

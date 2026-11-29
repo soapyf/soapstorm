@@ -6499,6 +6499,10 @@ void LLSelectMgr::processObjectPropertiesFamily(LLMessageSystem* msg, void** use
     std::string desc;
     msg->getStringFast(_PREHASH_ObjectData, _PREHASH_Description, desc);
 
+    ssObjectFactsNoteProperties(id, owner_id, group_id, LLUUID::null, 0,
+                                base_mask, owner_mask, group_mask, everyone_mask, next_owner_mask,
+                                name, desc);
+
     // the reporter widget askes the server for info about picked objects
     if (request_flags & COMPLAINT_REPORT_REQUEST )
     {

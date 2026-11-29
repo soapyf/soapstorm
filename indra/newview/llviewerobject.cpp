@@ -417,17 +417,72 @@ F64Seconds LLViewerObject::getGhostProjectileProbeThreshold()
     // update and the viewer interpolates the rest of the flight. Anything inside
     // sMaxUpdateInterpolationTime is normal traffic, so the ghost threshold starts where the
     // viewer's own interpolation gives up and adds a tunable grace period on top.
-    static LLCachedControl<F32> ghost_projectile_probe_delay(gSavedSettings, "FSSoapstormGhostProjectileProbeDelay", 2.f);
+    static LLCachedControl<F32> ghost_projectile_probe_delay(gSavedSettings, "FSSoapstormGhostProjectileProbeDelay", 30.f);
     return sMaxUpdateInterpolationTime + F64Seconds(llmax(0.f, (F32)ghost_projectile_probe_delay));
 }
 
-// Briefly select and deselect the object server-side. An object the simulator no longer
-// knows about answers with a KillObject, which is what culls ghosts when a user clicks one.
-// RequestMultipleObjects only refreshes objects that still exist, so it cannot cull.
+// Request a fresh ObjectUpdate via RequestMultipleObjects instead of ObjectSelect.
+// Unlike ObjectSelect, this never runs server-side selection logic (LLTask::userSelect),
+// which zeroes velocity on live physical objects such as out-of-frustum projectiles.
+// Real objects answer with an ObjectUpdate (refreshing mLastMessageUpdateSecs); ghosts
+// stay silent and are culled locally once probes go unanswered on a healthy circuit.
 void LLViewerObject::sendProjectileExistenceProbe()
 {
     mGhostedProjectileBullet = true;
-    LLSelectMgr::getInstance()->requestObjectPropertiesViaSelect(this);
+    requestObjectUpdate();
+}
+
+// Shared probe-and-cull state machine for both interpolating and watched static projectiles.
+// Returns true while the watch/probe remains active, or false if the object was culled.
+bool LLViewerObject::stepGhostProjectileProbe(const F64SecondsImplicit& frame_time,
+                                              const F64Seconds& time_since_last_update)
+{
+    if (time_since_last_update < getGhostProjectileProbeThreshold())
+    {
+        return true;
+    }
+
+    const F64Seconds PROBE_INTERVAL(3.0);
+    const U32 MAX_PROBES = 3;
+    if (frame_time - mLastProjectileExistenceProbeSecs < PROBE_INTERVAL)
+    {
+        return true;
+    }
+
+    if (mGhostProjectileProbeCount < MAX_PROBES)
+    {
+        LL_DEBUGS("Projectile") << "Probing suspected ghost projectile " << getID()
+                                << " via RequestMultipleObjects (probe "
+                                << (mGhostProjectileProbeCount + 1) << ", "
+                                << time_since_last_update.value() << "s since last update)" << LL_ENDL;
+
+        mLastProjectileExistenceProbeSecs = frame_time;
+        ++mGhostProjectileProbeCount;
+        sendProjectileExistenceProbe();
+        return true;
+    }
+
+    bool circuit_healthy = false;
+    if (mRegionp && gMessageSystem)
+    {
+        if (LLCircuitData* cdp = gMessageSystem->mCircuitInfo.findCircuit(mRegionp->getHost()))
+        {
+            const F64Seconds time_since_last_packet = LLMessageSystem::getMessageTimeSeconds() - cdp->getLastPacketInTime();
+            circuit_healthy = cdp->isAlive() && !cdp->isBlocked() && (time_since_last_packet < PROBE_INTERVAL);
+        }
+    }
+    if (!circuit_healthy)
+    {
+        // Region circuit is stalled or quiet; defer local culling until traffic is healthy.
+        mLastProjectileExistenceProbeSecs = frame_time;
+        return true;
+    }
+
+    LL_DEBUGS("Projectile") << "Culling unanswered ghost projectile " << getID() << " after "
+                            << mGhostProjectileProbeCount << " RequestMultipleObjects probes ("
+                            << time_since_last_update.value() << "s since last update)" << LL_ENDL;
+    gObjectList.killObject(this);
+    return false;
 }
 
 void LLViewerObject::maybeRequestProjectileExistenceCheck(const F64SecondsImplicit& frame_time,
@@ -435,16 +490,7 @@ void LLViewerObject::maybeRequestProjectileExistenceCheck(const F64SecondsImplic
 {
     if (!mLikelyProjectileBullet || !mRegionp || mDead || mLocalID == 0) return;
 
-    if (time_since_last_update < getGhostProjectileProbeThreshold()) return;
-
-    const F64Seconds PROBE_INTERVAL(3.0);
-    if (frame_time - mLastProjectileExistenceProbeSecs < PROBE_INTERVAL) return;
-
-    LL_DEBUGS("Projectile") << "Probing ghost projectile " << getID() << " ("
-                            << time_since_last_update.value() << "s since last update)" << LL_ENDL;
-
-    mLastProjectileExistenceProbeSecs = frame_time;
-    sendProjectileExistenceProbe();
+    stepGhostProjectileProbe(frame_time, time_since_last_update);
 }
 
 // A likely projectile that just reported zero velocity/acceleration is either genuinely at
@@ -476,40 +522,16 @@ bool LLViewerObject::idleUpdateGhostProjectile(const F64SecondsImplicit& frame_t
     const U32 GHOST_PROJECTILE_MAX_PROBES = 3;
     const F64Seconds ghost_threshold = getGhostProjectileProbeThreshold();
 
-    // Give the object the full probe budget after it goes silent before abandoning the watch.
+    // Safety cap if the watch outlives all probe attempts (e.g. persistently stalled circuit).
     if (frame_time - mGhostProjectileWatchStartSecs >
-        ghost_threshold + GHOST_PROJECTILE_PROBE_INTERVAL * (F64)(GHOST_PROJECTILE_MAX_PROBES + 1))
+        ghost_threshold + GHOST_PROJECTILE_PROBE_INTERVAL * (F64)(GHOST_PROJECTILE_MAX_PROBES + 3))
     {
         mGhostedProjectileBullet = false;
         return false;
     }
 
-    // Still hearing from the simulator about this object, so it is not a ghost yet. Keep
-    // watching - it only becomes interesting once the updates stop for long enough.
     const F64Seconds time_since_last_update = frame_time - mLastMessageUpdateSecs;
-    if (time_since_last_update < ghost_threshold) return true;
-
-    if (frame_time - mLastProjectileExistenceProbeSecs < GHOST_PROJECTILE_PROBE_INTERVAL) return true;
-
-    if (mGhostProjectileProbeCount >= GHOST_PROJECTILE_MAX_PROBES)
-    {
-        // Probed repeatedly without the simulator killing it or updating it. Stop generating
-        // traffic for it.
-        LL_DEBUGS("Projectile") << "Object " << getID() << " survived "
-                                << mGhostProjectileProbeCount
-                                << " existence probes, dropping ghost projectile watch." << LL_ENDL;
-        mGhostedProjectileBullet = false;
-        return false;
-    }
-
-    LL_DEBUGS("Projectile") << "Probing static ghost projectile " << getID() << " (probe "
-                            << (mGhostProjectileProbeCount + 1) << ", "
-                            << time_since_last_update.value() << "s since last update)" << LL_ENDL;
-
-    mLastProjectileExistenceProbeSecs = frame_time;
-    ++mGhostProjectileProbeCount;
-    sendProjectileExistenceProbe();
-    return true;
+    return stepGhostProjectileProbe(frame_time, time_since_last_update);
 }
 
 LLViewerObject::~LLViewerObject()
@@ -2788,12 +2810,15 @@ void LLViewerObject::idleUpdate(LLAgent &agent, const F64 &frame_time)
         }
         // <SS:Nexii> Static projectiles are skipped by interpolateLinearMotion() above, so a ghost one has to be probed from here. Objects whose isActive() drops with mStatic are off the active list and never reach this - they are covered by the object list's ghost projectile watch instead.
         else if (mStatic && mLikelyProjectileBullet && !isSelected()
-                 && !mOnGhostProjectileWatch && mGhostProjectileProbeCount == 0)
+                 && !mOnGhostProjectileWatch && mGhostProjectileProbeCount < 3)
         {
             beginGhostProjectileWatch();
         }
 
-        updateDrawable(false);
+        if (!mDead)
+        {
+            updateDrawable(false);
+        }
     }
 }
 
@@ -2819,6 +2844,10 @@ void LLViewerObject::interpolateLinearMotion(const F64SecondsImplicit& frame_tim
 
     // <SS:Nexii> Lightweight ghost projectile existence probing. Placed ahead of the branches below so it covers moving, phased-out and fully stalled projectiles alike.
     maybeRequestProjectileExistenceCheck(frame_time, time_since_last_update);
+    if (mDead)
+    {
+        return;
+    }
 
     LLVector3 accel = getAcceleration();
     LLVector3 vel   = getVelocity();

@@ -17,6 +17,7 @@
 #include "llpathfindingobjectlist.h"
 #include "llviewercontrol.h"
 #include "llviewerobject.h"
+#include "llviewerobjectlist.h"
 #include "llviewerregion.h"
 #include "llworld.h"
 #include "message.h"
@@ -46,8 +47,9 @@ SSObjectFacts::SSObjectFacts()
 
 namespace
 {
-    // One block is a U32 local id, so this is the same 255 FSAreaSearch uses (fsareasearch.cpp:72). The message system's own isSendFull check closes a packet earlier if it needs to.
-    constexpr U32 SS_OBJFACTS_MAX_PER_PACKET = 255;
+    // RequestObjectPropertiesFamily carries one ObjectID per message; cap each tick's batch
+    // so reliable outbound traffic stays gentle while still draining large regions promptly.
+    constexpr U32 SS_OBJFACTS_MAX_PER_BATCH = 24;
 
     // Records held for one region.
     constexpr size_t SS_OBJFACTS_MAX_KNOWN = 60000;
@@ -132,44 +134,23 @@ namespace
         }
     }
 
-    // Select and immediately deselect, both as batched messages, which is the shape every other bulk property reader in this tree uses. The deselect matters: an object left selected server-side is state the simulator keeps on the agent's behalf, and a sweep that never released it would accumulate it for the whole session.
-    void ssFactsSendBatch(LLViewerRegion* regionp, const std::vector<U32>& ids)
+    // Ask read-only via RequestObjectPropertiesFamily so the simulator never selects the
+    // object or invokes LLTask::userSelect (which would halt physical objects).
+    void ssFactsSendBatch(LLViewerRegion* regionp, const std::vector<LLUUID>& ids)
     {
         if (ids.empty() || !gMessageSystem) return;
 
         LLMessageSystem* msg = gMessageSystem;
-
-        for (S32 pass = 0; pass < 2; ++pass)
+        for (const LLUUID& id : ids)
         {
-            const bool select = (pass == 0);
-            bool  fresh  = true;
-            S32   blocks = 0;
-
-            for (U32 id : ids)
-            {
-                if (fresh)
-                {
-                    if (select) msg->newMessageFast(_PREHASH_ObjectSelect);
-                    else        msg->newMessageFast(_PREHASH_ObjectDeselect);
-                    msg->nextBlockFast(_PREHASH_AgentData);
-                    msg->addUUIDFast(_PREHASH_AgentID, gAgent.getID());
-                    msg->addUUIDFast(_PREHASH_SessionID, gAgent.getSessionID());
-                    fresh  = false;
-                    blocks = 0;
-                }
-
-                msg->nextBlockFast(_PREHASH_ObjectData);
-                msg->addU32Fast(_PREHASH_ObjectLocalID, id);
-                ++blocks;
-
-                if (msg->isSendFull(NULL) || blocks >= (S32)SS_OBJFACTS_MAX_PER_PACKET)
-                {
-                    msg->sendReliable(regionp->getHost());
-                    fresh = true;
-                }
-            }
-
-            if (!fresh) msg->sendReliable(regionp->getHost());
+            msg->newMessageFast(_PREHASH_RequestObjectPropertiesFamily);
+            msg->nextBlockFast(_PREHASH_AgentData);
+            msg->addUUIDFast(_PREHASH_AgentID, gAgent.getID());
+            msg->addUUIDFast(_PREHASH_SessionID, gAgent.getSessionID());
+            msg->nextBlockFast(_PREHASH_ObjectData);
+            msg->addU32Fast(_PREHASH_RequestFlags, 0);
+            msg->addUUIDFast(_PREHASH_ObjectID, id);
+            msg->sendReliable(regionp->getHost());
         }
     }
 
@@ -259,9 +240,24 @@ bool ssObjectFactsResolve(LLViewerObject* objectp, SSObjectFacts& out)
     return true;
 }
 
+bool ssObjectFactsShouldSkip(const LLViewerObject* objectp)
+{
+    if (!objectp || objectp->isDead())
+    {
+        return true;
+    }
+    if (objectp->flagUsePhysics() || objectp->flagCharacter() || objectp->flagTemporaryOnRez())
+    {
+        return true;
+    }
+    return !objectp->getVelocity().isExactlyZero()
+        || !objectp->getAcceleration().isExactlyZero()
+        || !objectp->getAngularVelocity().isExactlyZero();
+}
+
 void ssObjectFactsRequestFor(LLViewerObject* objectp, bool urgent, ss_objfacts_filter_t still_wanted)
 {
-    if (!objectp) return;
+    if (ssObjectFactsShouldSkip(objectp)) return;
     ssObjectFactsRequest(objectp->getRegion(), objectp->getLocalID(), objectp->getID(), urgent, still_wanted);
 }
 
@@ -479,10 +475,10 @@ void ssObjectFactsTick()
         LLViewerRegion* regionp = LLWorld::getInstance()->getRegionFromHandle(rf.mHandle);
         if (!regionp || !regionp->capabilitiesReceived()) continue;
 
-        std::vector<U32> batch;
-        batch.reserve(SS_OBJFACTS_MAX_PER_PACKET);
+        std::vector<LLUUID> batch;
+        batch.reserve(SS_OBJFACTS_MAX_PER_BATCH);
 
-        while (batch.size() < SS_OBJFACTS_MAX_PER_PACKET && !rf.mQueue.empty())
+        while (batch.size() < SS_OBJFACTS_MAX_PER_BATCH && !rf.mQueue.empty())
         {
             const Pending p = rf.mQueue.front();
             rf.mQueue.pop_front();
@@ -490,9 +486,20 @@ void ssObjectFactsTick()
             auto known = rf.mKnown.find(p.mObjectID);
             if (known != rf.mKnown.end() && (known->second.mHave & SS_OBJFACTS_PROPERTIES))
             {
-                // Answered while it waited, by an earlier batch or by a reply to somebody else's select that happened to name it.
+                // Answered while it waited, by an earlier batch or by a reply to somebody else's query that happened to name it.
                 rf.mQueued.erase(p.mObjectID);
                 continue;
+            }
+
+            // Skip physical or moving objects even if queued from a static/cached snapshot.
+            if (LLViewerObject* live = gObjectList.findObject(p.mObjectID))
+            {
+                if (ssObjectFactsShouldSkip(live))
+                {
+                    rf.mQueued.erase(p.mObjectID);
+                    ++rf.mWithdrawn;
+                    continue;
+                }
             }
 
             // The caller's own last word, evaluated here rather than at request time because the thing it depends on - a parcel reply, a verdict reached elsewhere - usually has not arrived yet when the request is made.
@@ -503,7 +510,7 @@ void ssObjectFactsTick()
                 continue;
             }
 
-            batch.push_back(p.mLocalID);
+            batch.push_back(p.mObjectID);
             sAwaiting[p.mObjectID] = rf.mHandle;
         }
 
