@@ -149,4 +149,7 @@ checks.json
 local_tools/
 .venv/
 
+AGENTS.md
+agents.md
+
 
