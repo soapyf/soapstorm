@@ -290,6 +290,23 @@ static const wchar_t* PROTOCOL_GRID_INFO = L"x-grid-location-info";
 static const wchar_t* PROTOCOL_HOP_OPENSIM = L"hop";
 static const wchar_t* PROTOCOL_GRID_INFO_OPENSIM = L"x-grid-info";
 // </FS:TJ>
+
+static std::wstring utf8_to_wstring(const char* str)
+{
+    if (!str || !*str)
+    {
+        return L"";
+    }
+    int len = MultiByteToWideChar(CP_UTF8, 0, str, -1, NULL, 0);
+    if (len <= 1)
+    {
+        return L"";
+    }
+    std::wstring result(len - 1, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, str, -1, &result[0], len);
+    return result;
+}
+
 static std::wstring get_viewer_exe_name()
 {
     return ll_convert<std::wstring>(gDirUtilp->getExecutableFilename());
@@ -839,10 +856,211 @@ static void unregister_protocol_handler(const std::wstring& protocol)
     RegDeleteTreeW(HKEY_CURRENT_USER, key_path.c_str());
 }
 
+static void register_protocol_handlers(const std::wstring& exe_path)
+{
+    register_protocol_handler(PROTOCOL_SECONDLIFE, L"URL:Second Life", exe_path);
+    // <FS:TJ> Support for OpenSim protocols
+#ifndef OPENSIM
+    register_protocol_handler(PROTOCOL_GRID_INFO, L"URL:Second Life", exe_path);
+#else
+    register_protocol_handler(PROTOCOL_GRID_INFO, L"URL:Hypergrid", exe_path);
+#endif
+    register_protocol_handler(PROTOCOL_HOP_OPENSIM, L"URL:Hypergrid", exe_path);
+    register_protocol_handler(PROTOCOL_GRID_INFO_OPENSIM, L"URL:Hypergrid", exe_path);
+    // </FS:TJ>
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+}
+
+static std::wstring extract_command_exe_path(const std::wstring& command)
+{
+    size_t start = command.find_first_not_of(L" \t");
+    if (start == std::wstring::npos)
+    {
+        return L"";
+    }
+    if (command[start] == L'"')
+    {
+        size_t end = command.find(L'"', start + 1);
+        if (end == std::wstring::npos)
+        {
+            return L"";
+        }
+        return command.substr(start + 1, end - start - 1);
+    }
+    size_t end = command.find_first_of(L" \t", start);
+    return (end == std::wstring::npos) ? command.substr(start) : command.substr(start, end - start);
+}
+
+static bool is_path_within_dir(const std::wstring& candidate_path, const std::wstring& root_dir)
+{
+    if (candidate_path.empty() || root_dir.empty())
+    {
+        return false;
+    }
+
+    std::error_code ec;
+    std::filesystem::path norm_candidate = std::filesystem::weakly_canonical(candidate_path, ec);
+    std::filesystem::path norm_root = std::filesystem::weakly_canonical(root_dir, ec);
+    std::wstring cand_str = norm_candidate.wstring();
+    std::wstring root_str = norm_root.wstring();
+
+    std::transform(cand_str.begin(), cand_str.end(), cand_str.begin(), ::towlower);
+    std::transform(root_str.begin(), root_str.end(), root_str.begin(), ::towlower);
+
+    while (!root_str.empty() && (root_str.back() == L'\\' || root_str.back() == L'/'))
+    {
+        root_str.pop_back();
+    }
+    if (root_str.empty() || cand_str.size() <= root_str.size())
+    {
+        return false;
+    }
+    if (cand_str.compare(0, root_str.size(), root_str) != 0)
+    {
+        return false;
+    }
+    wchar_t sep = cand_str[root_str.size()];
+    return sep == L'\\' || sep == L'/';
+}
+
+static bool protocol_handler_needs_repair(const std::wstring& protocol,
+                                          const std::wstring& current_exe_path,
+                                          const std::wstring& install_root)
+{
+    std::wstring key_path = L"SOFTWARE\\Classes\\" + protocol;
+    wchar_t dummy[8] = { 0 };
+    DWORD dummy_size = sizeof(dummy);
+    if (RegGetValueW(HKEY_CURRENT_USER, key_path.c_str(), L"URL Protocol",
+                     RRF_RT_REG_SZ, nullptr, dummy, &dummy_size) != ERROR_SUCCESS)
+    {
+        return true;
+    }
+
+    std::wstring cmd_key_path = key_path + L"\\shell\\open\\command";
+    wchar_t cmd_buf[1024] = { 0 };
+    DWORD cmd_size = sizeof(cmd_buf);
+    if (RegGetValueW(HKEY_CURRENT_USER, cmd_key_path.c_str(), nullptr,
+                     RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, cmd_buf, &cmd_size) != ERROR_SUCCESS)
+    {
+        return true;
+    }
+
+    std::wstring registered_exe = extract_command_exe_path(cmd_buf);
+    if (registered_exe.empty() || !PathFileExistsW(registered_exe.c_str()))
+    {
+        return true;
+    }
+
+    if (is_path_within_dir(registered_exe, install_root) &&
+        !paths_are_equal(registered_exe, current_exe_path))
+    {
+        return true;
+    }
+
+    return false;
+}
+
+static void ensure_protocol_handlers_registered()
+{
+    std::wstring install_dir = get_install_dir();
+    std::filesystem::path dir_path(install_dir);
+    std::filesystem::path root_path = dir_path.parent_path();
+
+    // Only manage registry associations when running from a Velopack installation
+    // (not from a local build directory or unpacked portable archive).
+    if (!PathFileExistsW((root_path / L"Update.exe").c_str()) ||
+        !PathFileExistsW((dir_path / L"sq.version").c_str()))
+    {
+        return;
+    }
+
+    std::wstring exe_name = get_viewer_exe_name();
+    if (exe_name.empty())
+    {
+        return;
+    }
+    std::wstring exe_path = install_dir + L"\\" + exe_name;
+    std::wstring install_root = root_path.wstring();
+
+    const wchar_t* protocols[] = {
+        PROTOCOL_SECONDLIFE,
+        PROTOCOL_GRID_INFO,
+        PROTOCOL_HOP_OPENSIM,
+        PROTOCOL_GRID_INFO_OPENSIM
+    };
+
+    for (const wchar_t* protocol : protocols)
+    {
+        if (protocol_handler_needs_repair(protocol, exe_path, install_root))
+        {
+            LL_INFOS("Velopack") << "Repairing URL protocol registrations for "
+                << ll_convert_wide_to_string(exe_path) << LL_ENDL;
+            register_protocol_handlers(exe_path);
+            register_app_user_model_id(exe_name);
+            break;
+        }
+    }
+}
+
 static void unregister_app_user_model_id(const std::wstring& exe_name)
 {
     std::wstring key_path = L"SOFTWARE\\Classes\\Applications\\" + exe_name;
     RegDeleteTreeW(HKEY_CURRENT_USER, key_path.c_str());
+}
+
+static void cleanup_stale_uninstall_entries(const std::wstring& keep_key_name,
+                                          const std::wstring& install_root,
+                                          const std::wstring& uninstall_cmd)
+{
+    const wchar_t* uninstall_root = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+    HKEY h_root = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, uninstall_root, 0, KEY_READ, &h_root) != ERROR_SUCCESS)
+    {
+        return;
+    }
+
+    std::vector<std::wstring> keys_to_delete;
+    wchar_t subkey_name[256];
+    for (DWORD idx = 0;; ++idx)
+    {
+        DWORD name_len = ARRAYSIZE(subkey_name);
+        LONG enum_res = RegEnumKeyExW(h_root, idx, subkey_name, &name_len, nullptr, nullptr, nullptr, nullptr);
+        if (enum_res != ERROR_SUCCESS)
+        {
+            break;
+        }
+
+        std::wstring name(subkey_name, name_len);
+        if (_wcsicmp(name.c_str(), keep_key_name.c_str()) == 0)
+        {
+            continue;
+        }
+
+        // Remove Velopack's own Uninstall entry or stale Vlpk* entries from earlier
+        // channel names in the same installation root.
+        wchar_t val_buf[1024] = { 0 };
+        DWORD val_size = sizeof(val_buf);
+        if (name.rfind(L"Vlpk", 0) == 0)
+        {
+            if (RegGetValueW(h_root, name.c_str(), L"UninstallString", RRF_RT_REG_SZ, nullptr, val_buf, &val_size) == ERROR_SUCCESS &&
+                _wcsicmp(val_buf, uninstall_cmd.c_str()) == 0)
+            {
+                keys_to_delete.push_back(name);
+            }
+        }
+        else if (RegGetValueW(h_root, name.c_str(), L"InstallLocation", RRF_RT_REG_SZ, nullptr, val_buf, &val_size) == ERROR_SUCCESS &&
+                 paths_are_equal(val_buf, install_root))
+        {
+            keys_to_delete.push_back(name);
+        }
+    }
+    RegCloseKey(h_root);
+
+    for (const std::wstring& stale_key : keys_to_delete)
+    {
+        std::wstring full_path = std::wstring(uninstall_root) + L"\\" + stale_key;
+        RegDeleteTreeW(HKEY_CURRENT_USER, full_path.c_str());
+    }
 }
 
 static void register_uninstall_info(const std::wstring& install_dir,
@@ -855,19 +1073,23 @@ static void register_uninstall_info(const std::wstring& install_dir,
     // Note that velopack doesn't know about our custom entry.
     std::wstring key_path = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + app_name_oneword;
     RegDeleteTreeW(HKEY_CURRENT_USER, key_path.c_str());
+
+    std::filesystem::path install_root_path = std::filesystem::path(install_dir).parent_path();
+    std::filesystem::path update_exe = install_root_path / L"Update.exe";
+    std::wstring uninstall_cmd = L"\"" + update_exe.wstring() + L"\" --uninstall";
+    std::wstring custom_key_name = L"Vlpk" + app_name_oneword;
+    cleanup_stale_uninstall_entries(custom_key_name, install_root_path.wstring(), uninstall_cmd);
+
     // Use a unique key name to avoid conflicts with any existing NSIS-based uninstall info,
     // which can cause only one of the two entries to show up in the Add/Remove Programs list.
     // The UI will show DisplayName, so the key name itself is not important to be user-friendly.
-    key_path = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Vlpk" + app_name_oneword;
+    key_path = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + custom_key_name;
     HKEY hkey;
 
     if (RegCreateKeyExW(HKEY_CURRENT_USER, key_path.c_str(), 0, NULL,
                         REG_OPTION_NON_VOLATILE, KEY_WRITE, NULL, &hkey, NULL) == ERROR_SUCCESS)
     {
         std::wstring exe_path = install_dir + L"\\" + get_viewer_exe_name();
-        // Update.exe lives one level above the current\ directory where the viewer exe runs
-        std::filesystem::path update_exe = std::filesystem::path(install_dir).parent_path() / L"Update.exe";
-        std::wstring uninstall_cmd = L"\"" + update_exe.wstring() + L"\" --uninstall";
 
         RegSetValueExW(hkey, L"DisplayName", 0, REG_SZ,
                       (BYTE*)app_name.c_str(), (DWORD)((app_name.size() + 1) * sizeof(wchar_t)));
@@ -957,10 +1179,7 @@ static void on_first_run(void* p_user_data, const char* app_version)
 
     std::wstring install_dir = get_install_dir();
     std::wstring app_name = get_app_name();
-
-    int len = MultiByteToWideChar(CP_UTF8, 0, app_version, -1, NULL, 0);
-    std::wstring version(len, 0);
-    MultiByteToWideChar(CP_UTF8, 0, app_version, -1, &version[0], len);
+    std::wstring version = utf8_to_wstring(app_version);
 
     register_uninstall_info(install_dir, app_name, version);
     // Drop install related settings
@@ -994,23 +1213,12 @@ static void on_first_run(void* p_user_data, const char* app_version)
     }
 }
 
-static void on_after_install(void* user_data, const char* app_version)
+static void apply_windows_integration(const std::wstring& install_dir,
+                                      const std::wstring& app_name,
+                                      const std::wstring& exe_name)
 {
-    std::wstring install_dir = get_install_dir();
-    std::wstring app_name = get_app_name();
-    std::wstring exe_name = get_viewer_exe_name();
     std::wstring exe_path = install_dir + L"\\" + exe_name;
-
-    register_protocol_handler(PROTOCOL_SECONDLIFE, L"URL:Second Life", exe_path);
-    // <FS:TJ> Support for OpenSim protocols
-#ifndef OPENSIM
-    register_protocol_handler(PROTOCOL_GRID_INFO, L"URL:Second Life", exe_path);
-#else
-    register_protocol_handler(PROTOCOL_GRID_INFO, L"URL:Hypergrid", exe_path);
-#endif
-    register_protocol_handler(PROTOCOL_HOP_OPENSIM, L"URL:Hypergrid", exe_path);
-    register_protocol_handler(PROTOCOL_GRID_INFO_OPENSIM, L"URL:Hypergrid", exe_path);
-    // </FS:TJ>
+    register_protocol_handlers(exe_path);
 
     // Register AppUserModelID for taskbar pinning support
     register_app_user_model_id(exe_name);
@@ -1018,23 +1226,77 @@ static void on_after_install(void* user_data, const char* app_version)
     create_shortcuts(install_dir, app_name);
 }
 
+static void on_after_install(void* user_data, const char* app_version)
+{
+    std::wstring install_dir = get_install_dir();
+    std::wstring app_name = get_app_name();
+    std::wstring exe_name = get_viewer_exe_name();
+
+    apply_windows_integration(install_dir, app_name, exe_name);
+}
+
+static void on_after_update(void* user_data, const char* app_version)
+{
+    // Update.exe writes its Uninstall registry key before running --veloapp-updated,
+    // so refresh protocol handlers, shortcuts, AppUserModelID, and custom uninstall info here.
+    std::wstring install_dir = get_install_dir();
+    std::wstring app_name = get_app_name();
+    std::wstring exe_name = get_viewer_exe_name();
+
+    apply_windows_integration(install_dir, app_name, exe_name);
+    register_uninstall_info(install_dir, app_name, utf8_to_wstring(app_version));
+}
+
+static void unregister_owned_protocol_handlers(const std::wstring& install_root)
+{
+    const wchar_t* protocols[] = {
+        PROTOCOL_SECONDLIFE,
+        PROTOCOL_GRID_INFO,
+        PROTOCOL_HOP_OPENSIM,
+        PROTOCOL_GRID_INFO_OPENSIM
+    };
+
+    bool changed = false;
+    for (const wchar_t* protocol : protocols)
+    {
+        std::wstring cmd_key_path = std::wstring(L"SOFTWARE\\Classes\\") + protocol + L"\\shell\\open\\command";
+        wchar_t cmd_buf[1024] = { 0 };
+        DWORD cmd_size = sizeof(cmd_buf);
+        if (RegGetValueW(HKEY_CURRENT_USER, cmd_key_path.c_str(), nullptr,
+                         RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, cmd_buf, &cmd_size) == ERROR_SUCCESS)
+        {
+            std::wstring registered_exe = extract_command_exe_path(cmd_buf);
+            if (!registered_exe.empty() &&
+                !is_path_within_dir(registered_exe, install_root) &&
+                PathFileExistsW(registered_exe.c_str()))
+            {
+                // Another existing installation owns this protocol; leave it intact.
+                continue;
+            }
+            unregister_protocol_handler(protocol);
+            changed = true;
+        }
+    }
+
+    if (changed)
+    {
+        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    }
+}
+
 static void on_before_uninstall(void* user_data, const char* app_version)
 {
     std::wstring app_name = get_app_name();
     std::wstring exe_name = get_viewer_exe_name();
+    std::wstring install_dir = get_install_dir();
+    std::wstring install_root = std::filesystem::path(install_dir).parent_path().wstring();
 
-    unregister_protocol_handler(PROTOCOL_SECONDLIFE);
-    unregister_protocol_handler(PROTOCOL_GRID_INFO);
+    unregister_owned_protocol_handlers(install_root);
     unregister_app_user_model_id(exe_name);
     remove_shortcuts(app_name);
 
-    std::wstring install_dir = get_install_dir();
     LLAppViewerWin32::sendShutdownToOtherInstances(install_dir);
 
-    // <FS:TJ> Support for OpenSim protocols
-    unregister_protocol_handler(PROTOCOL_HOP_OPENSIM);
-    unregister_protocol_handler(PROTOCOL_GRID_INFO_OPENSIM);
-    // </FS:TJ>
     unregister_uninstall_info();
 }
 
@@ -1075,6 +1337,11 @@ static void on_after_install(void* user_data, const char* app_version)
     // macOS handles protocol registration via Info.plist CFBundleURLTypes
     // No additional registration needed at runtime
     LL_INFOS("Velopack") << "macOS post-install hook called for version: " << app_version << LL_ENDL;
+}
+
+static void on_after_update(void* user_data, const char* app_version)
+{
+    LL_INFOS("Velopack") << "macOS post-update hook called for version: " << app_version << LL_ENDL;
 }
 
 static void on_before_uninstall(void* user_data, const char* app_version)
@@ -1330,10 +1597,18 @@ bool velopack_initialize()
 #if LL_WINDOWS || LL_DARWIN
     vpkc_app_set_hook_first_run(on_first_run);
     vpkc_app_set_hook_after_install(on_after_install);
+    vpkc_app_set_hook_after_update(on_after_update);
     vpkc_app_set_hook_before_uninstall(on_before_uninstall);
 #endif
 
     vpkc_app_run(nullptr);
+
+#if LL_WINDOWS
+    // Repair missing, broken, or outdated SLURL protocol handlers in this Velopack install
+    // (for example, after uninstalling legacy NSIS deletes HKCR/HKCU keys or updating from an
+    // older build without an after-update hook).
+    ensure_protocol_handlers_registered();
+#endif
     return true;
 }
 
