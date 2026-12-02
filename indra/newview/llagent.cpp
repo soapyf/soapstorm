@@ -137,11 +137,6 @@ const F32 AUTOPILOT_MIN_TARGET_HEIGHT_OFF_GROUND = 1.f; // meters
 const F32 AUTOPILOT_MAX_TIME_NO_PROGRESS_WALK = 1.5f;       // seconds
 const F32 AUTOPILOT_MAX_TIME_NO_PROGRESS_FLY = 2.5f;        // seconds. Flying is less presize, needs a bit more time
 
-// Ground-sit requests that do not originate from a click on the ground (e.g. the
-// game-control/keyboard "toggle sit" action) have no target position to check
-// against, so refuse them outright when the ground below the agent is farther
-// than this away, rather than snapping the agent down onto distant terrain.
-const F32 MAX_SIT_ON_GROUND_DISTANCE = 30.f;                // meters
 static bool sOverlaySkippedInMouselook = false; // <GMDX> controller overlay kept up in mouselook
 static bool sInputOverlaySkippedInMouselook = false; // <GMDX> keyboard and mouse overlay, likewise
 
@@ -1561,16 +1556,6 @@ LLVector3d LLAgent::getPosGlobalFromAgent(const LLVector3 &pos_agent) const
     return pos_agent_d + mAgentOriginGlobal;
 }
 
-static void finish_sit_on_ground(bool success, void*)
-{
-    if (success)
-    {
-        gAgent.setFlying(false);
-        gAgent.clearControlFlags(AGENT_CONTROL_STAND_UP); // might have been set by autopilot
-        gAgent.setControlFlags(AGENT_CONTROL_SIT_ON_GROUND);
-    }
-}
-
 void LLAgent::sitDown()
 {
 // [RLVa:KB] - Checked: RLVa-1.2.1
@@ -1578,47 +1563,7 @@ void LLAgent::sitDown()
         return;
 // [/RLVa:KB]
 
-    // Sit on the ground directly beneath (or above) the agent's current position.
-    // Refuse if that spot is too far away, and otherwise walk/fly there first,
-    // rather than snapping straight down onto it (e.g. terrain far below a flying
-    // agent) as AGENT_CONTROL_SIT_ON_GROUND would do if sent immediately.
-    LLVector3d pos_global = getPositionGlobal();
-    LLVector3d sit_spot_global = pos_global;
-    sit_spot_global.mdV[VZ] = LLWorld::getInstance()->resolveLandHeightGlobal(pos_global);
-
-    if (dist_vec(pos_global, sit_spot_global) > MAX_SIT_ON_GROUND_DISTANCE)
-    {
-        return;
-    }
-
-    startAutoPilotGlobal(sit_spot_global, "Sit", NULL, finish_sit_on_ground, NULL, 0.7f);
-}
-
-// Linden Lab's bf43fb63d4 made sitDown() walk to the terrain below first and refuse
-// when it is far away. That would refuse a menu or keyboard ground sit on a skybox
-// floor, so sitDown() keeps sitting where the avatar stands and the game controller's
-// sit uses this instead.
-void LLAgent::sitDownNearby()
-{
-// [RLVa:KB] - Checked: RLVa-1.2.1
-    if (!RlvActions::canGroundSit())
-        return;
-// [/RLVa:KB]
-
-    // Sit on the ground directly beneath (or above) the agent's current position.
-    // Refuse if that spot is too far away, and otherwise walk/fly there first,
-    // rather than snapping straight down onto it (e.g. terrain far below a flying
-    // agent) as AGENT_CONTROL_SIT_ON_GROUND would do if sent immediately.
-    LLVector3d pos_global = getPositionGlobal();
-    LLVector3d sit_spot_global = pos_global;
-    sit_spot_global.mdV[VZ] = LLWorld::getInstance()->resolveLandHeightGlobal(pos_global);
-
-    if (dist_vec(pos_global, sit_spot_global) > MAX_SIT_ON_GROUND_DISTANCE)
-    {
-        return;
-    }
-
-    startAutoPilotGlobal(sit_spot_global, "Sit", NULL, finish_sit_on_ground, NULL, 0.7f);
+    setControlFlags(AGENT_CONTROL_SIT_ON_GROUND);
 }
 
 //-----------------------------------------------------------------------------
@@ -6359,7 +6304,7 @@ void LLAgent::applyExternalActions(const LLGameControl::AgentActions& actions)
         }
         else
         {
-            sitDownNearby();
+            sitDown();
         }
     }
 
@@ -6695,7 +6640,7 @@ void LLAgent::applyExternalActions(const LLGameControl::AgentActions& actions)
     {
         // "Sit": only sit if currently standing; a no-op otherwise
         // (already sitting, flying, or airborne).
-        sitDownNearby();
+        sitDown();
     }
     else if ((mExternalActionFlags & AGENT_CONTROL_STAND_UP) > 0 && isSitting())
     {

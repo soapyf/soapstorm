@@ -495,7 +495,6 @@ public:
     void            standUp();
     /// @brief ground-sit at agent's current position
     void            sitDown();
-    void            sitDownNearby(); // the game controller's sit: walks to the ground below first
 
     // <FS:Ansariel> FIRE-1568: Fix sit on AFK issues (standing up when sitting before)
     void            setIsAfkSitting(bool sitting) { mAfkSitting = sitting; }
