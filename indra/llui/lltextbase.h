@@ -693,7 +693,7 @@ protected:
 // [SL:KB] - Patch: Control-TextHighlight | Checked: 2013-12-30 (Catznip-3.6)
     void                            drawHighlightsBackground(const highlight_list_t& highlights, const LLColor4& color);
 // [/SL:KB]
-    void                            drawCursor();
+    virtual void                    drawCursor();
     void                            drawText();
     void                            drawHighlightedBackground();
 

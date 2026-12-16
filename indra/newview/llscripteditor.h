@@ -49,8 +49,18 @@ public:
     bool    postBuild() override;
     bool    handleMouseDown(S32 x, S32 y, MASK mask) override;
     bool    handleMouseUp(S32 x, S32 y, MASK mask) override;
+    bool    handleMiddleMouseDown(S32 x, S32 y, MASK mask) override;
+    bool    handleMiddleMouseUp(S32 x, S32 y, MASK mask) override;
     bool    handleHover(S32 x, S32 y, MASK mask) override;
     bool    handleScrollWheel(S32 x, S32 y, S32 clicks) override;
+    bool    handleUnicodeCharHere(llwchar uni_char) override;
+
+    void    cut() override;
+    bool    canCut() const override;
+    void    copy() override;
+    bool    canCopy() const override;
+    void    paste() override;
+    void    deselect() override;
 
     // <FS> Improved Home-key behavior
     // LLTextBase override
@@ -96,6 +106,12 @@ private:
     void    drawMinimap();
     LLRect  getMinimapRect() const;
     void    scrollMinimapToY(S32 y);
+    bool    getLineAndColFromLocalPos(S32 x, S32 y, S32& out_line, S32& out_col) const;
+    S32     getLineLength(S32 line_idx) const;
+    F32     getXForLineCol(S32 line_idx, S32 col) const;
+    void    clearBoxSelection();
+    void    replaceBoxSelection(const LLWString& insert_str, bool is_backspace, bool is_delete);
+    void  drawCursor() override;
     void  updateSegments() override;
     void  drawSelectionBackground() override;
     void    ensureSyntaxWorker();
@@ -119,6 +135,13 @@ private:
     bool        mShowLineNumbers;
     bool        mShowMinimap;
     bool        mDraggingMinimap;
+    bool        mBoxSelecting;
+    bool        mHasBoxSelection;
+    S32         mBoxStartLine;
+    S32         mBoxStartCol;
+    S32         mBoxEndLine;
+    S32         mBoxEndCol;
+    std::vector<S32> mBoxPerLineCols;
     bool mUseDefaultFontSize;
     U32         mKeywordsGeneration;
     S32         mLastQueuedTextGeneration;
