@@ -76,6 +76,15 @@ public:
     bool    getIsLuauLanguage() { return mLuauLanguage; }
     void    setLuauLanguage(bool luau_language) { mLuauLanguage = luau_language; }
     U32     getKeywordsGeneration() const { return mKeywordsGeneration; }
+    struct CompileError
+    {
+        S32         line;
+        S32         col;
+        std::string message;
+    };
+
+    void    setCompileErrors(const std::vector<CompileError>& errors);
+    void    clearCompileErrors();
     void    applySyntaxSegments(const LLWString& text, const LLKeywords::segment_ops_t& ops);
 
     // <FS:Ansariel> FIRE-20818: User-selectable font and size for script editor
@@ -113,6 +122,7 @@ private:
     void    drawLineNumbers();
     void    drawCurrentLineHighlight();
     void    drawBracketAndOccurrenceHighlights();
+    void    drawCompileErrors();
     void    drawIndentGuides();
     void    drawFoldPlaceholders();
     void    drawMinimap();
@@ -173,6 +183,8 @@ private:
     S32         mFoldTextGeneration;
     S32         mHoveredFoldLine;
     S32         mAutoClosePos;
+    std::vector<CompileError> mCompileErrors;
+    bool        mHasErrorTooltip;
     bool mUseDefaultFontSize;
     U32         mKeywordsGeneration;
     S32         mLastQueuedTextGeneration;

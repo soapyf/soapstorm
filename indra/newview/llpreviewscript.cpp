@@ -1657,6 +1657,14 @@ void LLScriptEdCore::doSave(bool close_after_save, bool sync /*= true*/)
     // Clear status list *before* running the preprocessor (FIRE-10172) -Sei
     mErrorList->deleteAllItems();
     mErrorList->setCommentText(std::string());
+    if (mEditor)
+    {
+        mEditor->clearCompileErrors();
+    }
+    if (mPostEditor)
+    {
+        mPostEditor->clearCompileErrors();
+    }
 
     updateIndicators(true, false); //<FS:Kadah> Compile Indicators
 
@@ -1860,6 +1868,44 @@ bool LLScriptEdCore::handleReloadFromServerDialog(const LLSD& notification, cons
 
 void LLScriptEdCore::selectFirstError()
 {
+    std::vector<LLScriptEditor::CompileError> errors;
+    for (LLScrollListItem* item : mErrorList->getAllData())
+    {
+        if (!item)
+        {
+            continue;
+        }
+        const LLScrollListCell* cell = item->getColumn(0);
+        if (!cell)
+        {
+            continue;
+        }
+        const std::string msg = cell->getValue().asString();
+        if (msg.empty() || msg[0] != '(')
+        {
+            continue;
+        }
+        std::string parsed = msg.substr(1);
+        LLStringUtil::replaceChar(parsed, ',', ' ');
+        LLStringUtil::replaceChar(parsed, ')', ' ');
+        S32 row = 0;
+        S32 column = 0;
+        if (sscanf(parsed.c_str(), "%d %d", &row, &column) >= 1)
+        {
+            row = (mEditor && mEditor->getIsLuauLanguage()) ? (row - 1) : row;
+            errors.push_back({ row, llmax(0, column), msg });
+        }
+    }
+
+    if (gSavedSettings.getBOOL("_NACL_LSLPreprocessor") && mPostEditor && mPreprocTab && mEditor && !mEditor->getIsLuauLanguage())
+    {
+        mPostEditor->setCompileErrors(errors);
+    }
+    else if (mEditor)
+    {
+        mEditor->setCompileErrors(errors);
+    }
+
     // Select the first item;
     mErrorList->selectFirstItem();
     onErrorList(mErrorList, this);

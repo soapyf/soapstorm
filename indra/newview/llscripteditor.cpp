@@ -243,6 +243,7 @@ LLScriptEditor::LLScriptEditor(const Params& p)
     mFoldTextGeneration(-1),
     mHoveredFoldLine(-1),
     mAutoClosePos(-1),
+    mHasErrorTooltip(false),
     mUseDefaultFontSize(p.default_font_size),
     mLuauLanguage(false),
     mKeywordsGeneration(0),
@@ -313,6 +314,7 @@ void LLScriptEditor::draw()
     drawCurrentLineHighlight();
     drawIndentGuides();
     drawBracketAndOccurrenceHighlights();
+    drawCompileErrors();
     drawFoldPlaceholders();
     drawLineNumbers();
     if (mShowMinimap)
@@ -1216,6 +1218,108 @@ void LLScriptEditor::drawFoldPlaceholders()
     }
 }
 
+void LLScriptEditor::setCompileErrors(const std::vector<CompileError>& errors)
+{
+    mCompileErrors = errors;
+}
+
+void LLScriptEditor::clearCompileErrors()
+{
+    mCompileErrors.clear();
+    if (mHasErrorTooltip)
+    {
+        setToolTip(LLStringUtil::null);
+        mHasErrorTooltip = false;
+    }
+}
+
+void LLScriptEditor::drawCompileErrors()
+{
+    if (mCompileErrors.empty() || mLineInfoList.empty() || !getFont())
+    {
+        return;
+    }
+
+    LLRect clip_rect = mVisibleTextRect;
+    if (mShowMinimap)
+    {
+        clip_rect.mRight = llmin(clip_rect.mRight, getMinimapRect().mLeft);
+    }
+    if (clip_rect.getWidth() <= 0 || clip_rect.getHeight() <= 0)
+    {
+        return;
+    }
+
+    const LLWString& text = getWText();
+    const S32 text_len = (S32)text.size();
+    const LLRect content_display_rect = getVisibleDocumentRect();
+    const S32 tx = mVisibleTextRect.mLeft - content_display_rect.mLeft;
+    const S32 ty = mVisibleTextRect.mBottom - content_display_rect.mBottom;
+    const F32 space_w = llmax(1.f, getFont()->getWidthF32(" "));
+    const F32 alpha = getCurrentTransparency();
+    const LLColor4 squiggle_color(1.0f, 0.28f, 0.28f, 0.95f * alpha);
+
+    LLGLSUIDefault gls_ui;
+    gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+    LLLocalClipRect clip(clip_rect);
+
+    for (S32 i = 0; i < (S32)mLineInfoList.size(); ++i)
+    {
+        const line_info& line = mLineInfoList[i];
+        const S32 rect_top = line.mRect.mTop + ty;
+        const S32 rect_bottom = line.mRect.mBottom + ty;
+        if (rect_bottom > clip_rect.mTop)
+        {
+            continue;
+        }
+        if (rect_top < clip_rect.mBottom)
+        {
+            break;
+        }
+
+        for (const CompileError& err : mCompileErrors)
+        {
+            if (err.line != line.mLineNum)
+            {
+                continue;
+            }
+
+            const S32 line_start = llclamp(line.mDocIndexStart, 0, text_len);
+            const S32 line_len = getLineLength(i);
+            const S32 start_col = llclamp(err.col, 0, line_len);
+            S32 end_col = start_col;
+            if (start_col < line_len && LLWStringUtil::isPartOfWord(text[line_start + start_col]))
+            {
+                while (end_col < line_len && LLWStringUtil::isPartOfWord(text[line_start + end_col]))
+                {
+                    ++end_col;
+                }
+            }
+            else if (start_col < line_len)
+            {
+                end_col = start_col + 1;
+            }
+
+            const S32 x_left = static_cast<S32>(llround(getXForLineCol(i, start_col))) + tx;
+            S32 x_right = static_cast<S32>(llround(getXForLineCol(i, end_col))) + tx;
+            if (x_right - x_left < static_cast<S32>(space_w * 2.f))
+            {
+                x_right = x_left + static_cast<S32>(llround(space_w * 2.f));
+            }
+
+            const S32 y_low = rect_bottom + 1;
+            const S32 y_high = rect_bottom + 3;
+            bool up = true;
+            for (S32 x = x_left; x < x_right; x += 3)
+            {
+                const S32 x_next = llmin(x + 3, x_right);
+                gl_line_2d(x, up ? y_low : y_high, x_next, up ? y_high : y_low, squiggle_color);
+                up = !up;
+            }
+        }
+    }
+}
+
 void LLScriptEditor::drawCurrentLineHighlight()
 {
     if (!hasFocus() || hasSelection() || mHasBoxSelection || mLineInfoList.empty())
@@ -1849,7 +1953,7 @@ bool LLScriptEditor::handleKeyHere(KEY key, MASK mask)
             {
                 mSelectionStart = mCursorPos - 1;
                 mSelectionEnd = mCursorPos + 1;
-                LLTextEditor::insertText(LLWString());
+                LLTextEditor::insertText(std::string());
                 mAutoClosePos = -1;
                 return true;
             }
@@ -1890,7 +1994,7 @@ bool LLScriptEditor::handleKeyHere(KEY key, MASK mask)
 
         if (has_close_brace)
         {
-            LLWString ins = L"\n" + indent_ws + L"    \n" + indent_ws;
+            LLWString ins = LLWString(1, L'\n') + indent_ws + LLWString(4, L' ') + LLWString(1, L'\n') + indent_ws;
             LLTextEditor::insertText(ins);
             setCursorPos(sel_start + 1 + (S32)indent_ws.size() + 4);
             mAutoClosePos = -1;
@@ -1898,7 +2002,11 @@ bool LLScriptEditor::handleKeyHere(KEY key, MASK mask)
         }
         if (has_open_brace || !indent_ws.empty())
         {
-            LLWString ins = L"\n" + indent_ws + (has_open_brace ? L"    " : L"");
+            LLWString ins = LLWString(1, L'\n') + indent_ws;
+            if (has_open_brace)
+            {
+                ins.append(4, L' ');
+            }
             LLTextEditor::insertText(ins);
             mAutoClosePos = -1;
             return true;
@@ -2078,6 +2186,24 @@ void LLScriptEditor::drawMinimap()
         }
     }
 
+    // Compile error markers on minimap
+    if (!mCompileErrors.empty())
+    {
+        for (const CompileError& err : mCompileErrors)
+        {
+            if (err.line < 0 || err.line >= num_lines)
+            {
+                continue;
+            }
+            const S32 y_top = minimap_rect.mTop - static_cast<S32>(llround((F32)err.line * line_height));
+            const S32 y_bot = llmax(minimap_rect.mBottom, y_top - 2);
+            if (y_top > minimap_rect.mBottom && y_top <= minimap_rect.mTop)
+            {
+                gl_rect_2d(minimap_rect.mLeft + 2, y_top, minimap_rect.mRight - 1, y_bot, LLColor4(1.0f, 0.28f, 0.28f, 0.90f * alpha));
+            }
+        }
+    }
+
     // Viewport slider indicator
     if (LLScrollbar* vbar = mScroller ? mScroller->getScrollbar(LLScrollContainer::VERTICAL) : nullptr)
     {
@@ -2225,6 +2351,48 @@ bool LLScriptEditor::handleHover(S32 x, S32 y, MASK mask)
         getWindow()->setCursor(UI_CURSOR_IBEAM);
         return true;
     }
+    if (!mCompileErrors.empty() && !mLineInfoList.empty() && y >= mVisibleTextRect.mBottom && y <= mVisibleTextRect.mTop)
+    {
+        const LLRect scrolled_view_rect = getVisibleDocumentRect();
+        const S32 ty = mVisibleTextRect.mBottom - scrolled_view_rect.mBottom;
+        std::string hovered_err;
+        for (S32 i = 0; i < (S32)mLineInfoList.size(); ++i)
+        {
+            const line_info& line = mLineInfoList[i];
+            const S32 rect_top = line.mRect.mTop + ty;
+            const S32 rect_bottom = line.mRect.mBottom + ty;
+            if (rect_bottom > mVisibleTextRect.mTop) continue;
+            if (rect_top < mVisibleTextRect.mBottom) break;
+            if (y <= rect_top && y >= rect_bottom)
+            {
+                for (const CompileError& err : mCompileErrors)
+                {
+                    if (err.line == line.mLineNum)
+                    {
+                        hovered_err = err.message;
+                        break;
+                    }
+                }
+                break;
+            }
+        }
+        if (!hovered_err.empty())
+        {
+            setToolTip(hovered_err);
+            mHasErrorTooltip = true;
+        }
+        else if (mHasErrorTooltip)
+        {
+            setToolTip(LLStringUtil::null);
+            mHasErrorTooltip = false;
+        }
+    }
+    else if (mHasErrorTooltip)
+    {
+        setToolTip(LLStringUtil::null);
+        mHasErrorTooltip = false;
+    }
+
     mHoveredFoldLine = getFoldLineAtPos(x, y);
     if (mHoveredFoldLine >= 0)
     {
