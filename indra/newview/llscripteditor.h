@@ -47,6 +47,10 @@ public:
     // LLView override
     void    draw() override;
     bool    postBuild() override;
+    bool    handleMouseDown(S32 x, S32 y, MASK mask) override;
+    bool    handleMouseUp(S32 x, S32 y, MASK mask) override;
+    bool    handleHover(S32 x, S32 y, MASK mask) override;
+    bool    handleScrollWheel(S32 x, S32 y, S32 clicks) override;
 
     // <FS> Improved Home-key behavior
     // LLTextBase override
@@ -89,6 +93,9 @@ private:
         Inserting
     };
     void    drawLineNumbers();
+    void    drawMinimap();
+    LLRect  getMinimapRect() const;
+    void    scrollMinimapToY(S32 y);
     void  updateSegments() override;
     void  drawSelectionBackground() override;
     void    ensureSyntaxWorker();
@@ -110,6 +117,8 @@ private:
     bool        mLuauLanguage;
 
     bool        mShowLineNumbers;
+    bool        mShowMinimap;
+    bool        mDraggingMinimap;
     bool mUseDefaultFontSize;
     U32         mKeywordsGeneration;
     S32         mLastQueuedTextGeneration;

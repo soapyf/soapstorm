@@ -35,6 +35,15 @@
 #include <algorithm>
 #include <utility>
 #include "llpreviewscript.h"
+#include "llscrollcontainer.h"
+#include "llscrollbar.h"
+#include "llwindow.h"
+
+namespace
+{
+    constexpr S32 SCRIPT_MINIMAP_WIDTH = 72;
+    constexpr S32 SCRIPT_SCROLL_MULTIPLIER = 3;
+}
 
 static LLWorkerThread& getSyntaxWorkerThread()
 {
@@ -221,6 +230,8 @@ LLScriptEditor::Params::Params()
 LLScriptEditor::LLScriptEditor(const Params& p)
 :   LLTextEditor(p)
 ,   mShowLineNumbers(p.show_line_numbers),
+    mShowMinimap(p.show_line_numbers),
+    mDraggingMinimap(false),
     mUseDefaultFontSize(p.default_font_size),
     mLuauLanguage(false),
     mKeywordsGeneration(0),
@@ -240,6 +251,15 @@ LLScriptEditor::LLScriptEditor(const Params& p)
     if (mShowLineNumbers)
     {
         mHPad += UI_TEXTEDITOR_LINE_NUMBER_MARGIN;
+    }
+    if (mShowMinimap && mScroller)
+    {
+        LLRect scroller_rect = mScroller->getRect();
+        scroller_rect.mRight -= SCRIPT_MINIMAP_WIDTH;
+        mScroller->setRect(scroller_rect);
+    }
+    if (mShowLineNumbers || mShowMinimap)
+    {
         updateRects();
     }
 }
@@ -278,6 +298,10 @@ void LLScriptEditor::draw()
 
     LLTextBase::draw();
     drawLineNumbers();
+    if (mShowMinimap)
+    {
+        drawMinimap();
+    }
 
     drawPreeditMarker();
 
@@ -730,3 +754,230 @@ bool LLScriptEditor::handleKeyHere(KEY key, MASK mask)
     return LLTextEditor::handleKeyHere(key, mask);
 }
 // </FS:Ansariel>
+
+LLRect LLScriptEditor::getMinimapRect() const
+{
+    const LLRect& rect = getLocalRect();
+    return LLRect(llmax(0, rect.mRight - SCRIPT_MINIMAP_WIDTH),
+                  rect.mTop - 1,
+                  rect.mRight - 1,
+                  rect.mBottom + 1);
+}
+
+void LLScriptEditor::scrollMinimapToY(S32 y)
+{
+    if (!mScroller)
+    {
+        return;
+    }
+    LLScrollbar* vbar = mScroller->getScrollbar(LLScrollContainer::VERTICAL);
+    if (!vbar || vbar->getDocPosMax() <= 0 || vbar->getDocSize() <= 0)
+    {
+        return;
+    }
+
+    const LLRect minimap_rect = getMinimapRect();
+    const S32 minimap_height = minimap_rect.getHeight();
+    if (minimap_height <= 0)
+    {
+        return;
+    }
+
+    const S32 num_lines = getLineCount();
+    const F32 total_drawn_h = llmin((F32)minimap_height, (F32)llmax(1, num_lines) * 2.f);
+    if (total_drawn_h <= 0.f)
+    {
+        return;
+    }
+
+    const F32 page_frac = llmin(1.f, (F32)vbar->getPageSize() / (F32)vbar->getDocSize());
+    const F32 click_from_top = (F32)(minimap_rect.mTop - y);
+    const F32 center_frac = llclamp(click_from_top / total_drawn_h, 0.f, 1.f);
+    const F32 target_top_frac = llclamp(center_frac - (page_frac * 0.5f), 0.f, llmax(0.f, 1.f - page_frac));
+    const S32 target_doc_pos = llclamp(static_cast<S32>(llround(target_top_frac * (F32)vbar->getDocSize())), 0, vbar->getDocPosMax());
+    vbar->setDocPos(target_doc_pos);
+}
+
+void LLScriptEditor::drawMinimap()
+{
+    const LLRect minimap_rect = getMinimapRect();
+    const S32 minimap_height = minimap_rect.getHeight();
+    const S32 minimap_width = minimap_rect.getWidth();
+    if (minimap_height <= 4 || minimap_width <= 8)
+    {
+        return;
+    }
+
+    LLGLSUIDefault gls_ui;
+    LLLocalClipRect clip(minimap_rect);
+    gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+
+    const F32 alpha = getCurrentTransparency();
+    LLColor4 bg_color = mReadOnlyBgColor.get();
+    bg_color.mV[VALPHA] *= alpha;
+    gl_rect_2d(minimap_rect, bg_color);
+    gl_rect_2d(minimap_rect.mLeft, minimap_rect.mTop, minimap_rect.mLeft + 1, minimap_rect.mBottom, LLColor4::grey3 % alpha);
+
+    const S32 num_lines = getLineCount();
+    if (num_lines <= 0)
+    {
+        return;
+    }
+
+    const LLWString& text = getWText();
+    const S32 text_len = (S32)text.size();
+    const F32 line_height = (num_lines * 2 <= minimap_height) ? 2.f : ((F32)minimap_height / (F32)num_lines);
+    const S32 line_step = llmax(1, num_lines / minimap_height);
+    const S32 bar_left_base = minimap_rect.mLeft + 4;
+    const S32 bar_max_right = minimap_rect.mRight - 2;
+    const F32 char_scale = 0.65f;
+
+    segment_set_t::const_iterator seg_it = mSegments.begin();
+    const segment_set_t::const_iterator seg_end = mSegments.end();
+
+    for (S32 i = 0; i < num_lines; i += line_step)
+    {
+        const line_info& line = mLineInfoList[i];
+        const S32 line_start = llclamp(line.mDocIndexStart, 0, text_len);
+        const S32 line_end = llclamp(line.mDocIndexEnd, line_start, text_len);
+
+        const F32 y_top_f = (F32)minimap_rect.mTop - ((F32)i * line_height);
+        const S32 y_top = static_cast<S32>(llround(y_top_f));
+        const S32 y_bottom = llmax(minimap_rect.mBottom, y_top - llmax(1, static_cast<S32>(llround(line_height))));
+        if (y_top <= minimap_rect.mBottom)
+        {
+            break;
+        }
+
+        while (seg_it != seg_end && (*seg_it)->getEnd() <= line_start)
+        {
+            ++seg_it;
+        }
+
+        S32 pos = line_start;
+        segment_set_t::const_iterator cur_seg = seg_it;
+        while (pos < line_end)
+        {
+            // Skip whitespace runs so indentation is visible on the minimap
+            while (pos < line_end && LLStringOps::isSpace(text[pos]))
+            {
+                ++pos;
+            }
+            if (pos >= line_end)
+            {
+                break;
+            }
+
+            while (cur_seg != seg_end && (*cur_seg)->getEnd() <= pos)
+            {
+                ++cur_seg;
+            }
+
+            S32 run_end = pos;
+            LLColor4 token_color = mFgColor.get();
+            if (cur_seg != seg_end && (*cur_seg)->getStart() <= pos && pos < (*cur_seg)->getEnd())
+            {
+                token_color = (*cur_seg)->getColor().get();
+                run_end = llmin(line_end, (*cur_seg)->getEnd());
+                while (run_end > pos && LLStringOps::isSpace(text[run_end - 1]))
+                {
+                    --run_end;
+                }
+                if (run_end <= pos)
+                {
+                    run_end = pos + 1;
+                }
+            }
+            else
+            {
+                S32 next_seg_start = (cur_seg != seg_end) ? (*cur_seg)->getStart() : line_end;
+                run_end = llmin(line_end, next_seg_start);
+                while (run_end > pos && LLStringOps::isSpace(text[run_end - 1]))
+                {
+                    --run_end;
+                }
+                if (run_end <= pos)
+                {
+                    run_end = pos + 1;
+                }
+            }
+
+            const S32 col_start = pos - line_start;
+            const S32 col_end = run_end - line_start;
+            const S32 x_left = bar_left_base + static_cast<S32>(llround((F32)col_start * char_scale));
+            const S32 x_right = llmin(bar_max_right, bar_left_base + llmax(x_left - bar_left_base + 1, static_cast<S32>(llround((F32)col_end * char_scale))));
+            if (x_left < bar_max_right && x_right > x_left)
+            {
+                token_color.mV[VALPHA] *= (0.7f * alpha);
+                gl_rect_2d(x_left, y_top, x_right, y_bottom, token_color);
+            }
+            pos = run_end;
+        }
+    }
+
+    // Viewport slider indicator
+    if (LLScrollbar* vbar = mScroller ? mScroller->getScrollbar(LLScrollContainer::VERTICAL) : nullptr)
+    {
+        if (vbar->getDocSize() > 0)
+        {
+            const F32 total_drawn_h = llmin((F32)minimap_height, (F32)num_lines * 2.f);
+            const F32 top_frac = (F32)vbar->getDocPos() / (F32)vbar->getDocSize();
+            const F32 page_frac = llmin(1.f, (F32)vbar->getPageSize() / (F32)vbar->getDocSize());
+            const S32 slider_top = minimap_rect.mTop - static_cast<S32>(llround(top_frac * total_drawn_h));
+            const S32 slider_bottom = llmax(minimap_rect.mBottom, minimap_rect.mTop - static_cast<S32>(llround((top_frac + page_frac) * total_drawn_h)));
+            const F32 slider_alpha = (mDraggingMinimap ? 0.24f : 0.12f) * alpha;
+            gl_rect_2d(minimap_rect.mLeft + 1, slider_top, minimap_rect.mRight, slider_bottom, LLColor4(1.f, 1.f, 1.f, slider_alpha));
+        }
+    }
+}
+
+bool LLScriptEditor::handleMouseDown(S32 x, S32 y, MASK mask)
+{
+    if (mShowMinimap && getMinimapRect().pointInRect(x, y))
+    {
+        if (hasTabStop())
+        {
+            setFocus(true);
+        }
+        gFocusMgr.setMouseCapture(this);
+        mDraggingMinimap = true;
+        scrollMinimapToY(y);
+        return true;
+    }
+    return LLTextEditor::handleMouseDown(x, y, mask);
+}
+
+bool LLScriptEditor::handleMouseUp(S32 x, S32 y, MASK mask)
+{
+    if (mDraggingMinimap)
+    {
+        mDraggingMinimap = false;
+        if (hasMouseCapture())
+        {
+            gFocusMgr.setMouseCapture(nullptr);
+        }
+        return true;
+    }
+    return LLTextEditor::handleMouseUp(x, y, mask);
+}
+
+bool LLScriptEditor::handleHover(S32 x, S32 y, MASK mask)
+{
+    if (mDraggingMinimap)
+    {
+        scrollMinimapToY(y);
+        getWindow()->setCursor(UI_CURSOR_ARROW);
+        return true;
+    }
+    if (mShowMinimap && getMinimapRect().pointInRect(x, y))
+    {
+        getWindow()->setCursor(UI_CURSOR_ARROW);
+        return true;
+    }
+    return LLTextEditor::handleHover(x, y, mask);
+}
+
+bool LLScriptEditor::handleScrollWheel(S32 x, S32 y, S32 clicks)
+{
+    return LLTextEditor::handleScrollWheel(x, y, clicks * SCRIPT_SCROLL_MULTIPLIER);
+}
