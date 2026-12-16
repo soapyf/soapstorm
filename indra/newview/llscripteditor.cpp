@@ -304,6 +304,7 @@ void LLScriptEditor::draw()
     }
 
     LLTextBase::draw();
+    drawIndentGuides();
     drawLineNumbers();
     if (mShowMinimap)
     {
@@ -577,6 +578,7 @@ void LLScriptEditor::processPendingSyntaxApply()
                                                       mPendingApplyStyle);
         if (done)
         {
+            applyBracketColorization(mPendingApplySegments, mPendingApplyText, mPendingApplyOps, mPendingApplyStyle);
             mSyntaxApplyState = SyntaxApplyState::Inserting;
         }
         return;
@@ -618,6 +620,336 @@ void LLScriptEditor::resetPendingSyntaxApply()
     mPendingApplyKeywords = nullptr;
 }
 
+void LLScriptEditor::applyBracketColorization(segment_vec_t& seg_list,
+                                              const LLWString& text,
+                                              const LLKeywords::segment_ops_t& ops,
+                                              LLStyleConstSP base_style)
+{
+    if (text.empty() || seg_list.empty())
+    {
+        return;
+    }
+
+    auto is_protected_token = [](LLKeywordToken::ETokenType t) -> bool
+    {
+        return t == LLKeywordToken::TT_LINE ||
+               t == LLKeywordToken::TT_TWO_SIDED_DELIMITER ||
+               t == LLKeywordToken::TT_ONE_SIDED_DELIMITER ||
+               t == LLKeywordToken::TT_DOUBLE_QUOTATION_MARKS ||
+               t == LLKeywordToken::TT_LONG_BRACKET;
+    };
+
+    struct OpenBracket
+    {
+        llwchar ch;
+        size_t result_idx;
+        S32 depth;
+    };
+
+    struct BracketColorEntry
+    {
+        S32 pos;
+        S32 palette_idx; // 0..2 for depth, -1 for unmatched
+    };
+
+    std::vector<OpenBracket> stack;
+    std::vector<BracketColorEntry> brackets;
+    size_t op_idx = 0;
+    const size_t op_count = ops.size();
+    const S32 text_len = (S32)text.size();
+
+    for (S32 i = 0; i < text_len; ++i)
+    {
+        while (op_idx < op_count && (ops[op_idx].type != LLKeywords::SegmentOp::OP_TOKEN || ops[op_idx].end <= i))
+        {
+            ++op_idx;
+        }
+        if (op_idx < op_count &&
+            ops[op_idx].type == LLKeywords::SegmentOp::OP_TOKEN &&
+            ops[op_idx].token &&
+            is_protected_token(ops[op_idx].token->getType()) &&
+            i >= ops[op_idx].start && i < ops[op_idx].end)
+        {
+            i = llmin(text_len, ops[op_idx].end) - 1;
+            continue;
+        }
+
+        const llwchar ch = text[i];
+        if (ch == L'(' || ch == L'{' || ch == L'[')
+        {
+            const S32 depth = (S32)stack.size() % 3;
+            stack.push_back({ch, brackets.size(), depth});
+            brackets.push_back({i, depth});
+        }
+        else if (ch == L')' || ch == L'}' || ch == L']')
+        {
+            const llwchar expected = (ch == L')') ? L'(' : ((ch == L'}') ? L'{' : L'[');
+            if (!stack.empty() && stack.back().ch == expected)
+            {
+                const S32 depth = stack.back().depth;
+                stack.pop_back();
+                brackets.push_back({i, depth});
+            }
+            else
+            {
+                brackets.push_back({i, -1});
+            }
+        }
+    }
+
+    for (const OpenBracket& unclosed : stack)
+    {
+        brackets[unclosed.result_idx].palette_idx = -1;
+    }
+
+    if (brackets.empty())
+    {
+        return;
+    }
+
+    static const LLColor4 sBracketPalette[3] = {
+        LLColor4(1.0f, 0.843f, 0.0f, 1.0f),   // Gold #FFD700
+        LLColor4(0.855f, 0.439f, 0.839f, 1.0f), // Orchid #DA70D6
+        LLColor4(0.090f, 0.624f, 1.0f, 1.0f)  // Sky Blue #179FFF
+    };
+    static const LLColor4 sUnmatchedBracketColor(1.0f, 0.298f, 0.298f, 1.0f); // Red #FF4C4C
+
+    const LLFontGL* font = base_style.notNull() ? base_style->getFont() : getFont();
+    LLStyleConstSP bracket_styles[3];
+    for (S32 c = 0; c < 3; ++c)
+    {
+        bracket_styles[c] = new LLStyle(LLStyle::Params().font(font).color(sBracketPalette[c]));
+    }
+    LLStyleConstSP unmatched_style = new LLStyle(LLStyle::Params().font(font).color(sUnmatchedBracketColor));
+
+    segment_vec_t new_segments;
+    new_segments.reserve(seg_list.size() + brackets.size() * 2);
+
+    size_t b_idx = 0;
+    const size_t b_count = brackets.size();
+    for (const LLTextSegmentPtr& seg : seg_list)
+    {
+        const S32 seg_start = seg->getStart();
+        const S32 seg_end = seg->getEnd();
+        while (b_idx < b_count && brackets[b_idx].pos < seg_start)
+        {
+            ++b_idx;
+        }
+        if (b_idx >= b_count || brackets[b_idx].pos >= seg_end)
+        {
+            new_segments.push_back(seg);
+            continue;
+        }
+
+        LLStyleConstSP seg_style = seg->getStyle();
+        if (seg_style.isNull())
+        {
+            seg_style = base_style;
+        }
+
+        S32 cur = seg_start;
+        while (b_idx < b_count && brackets[b_idx].pos < seg_end)
+        {
+            const S32 b_pos = brackets[b_idx].pos;
+            const S32 pal = brackets[b_idx].palette_idx;
+            if (b_pos > cur)
+            {
+                new_segments.push_back(new LLNormalTextSegment(seg_style, cur, b_pos, *this));
+            }
+            LLStyleConstSP b_style = (pal >= 0 && pal < 3) ? bracket_styles[pal] : unmatched_style;
+            new_segments.push_back(new LLNormalTextSegment(b_style, b_pos, b_pos + 1, *this));
+            cur = b_pos + 1;
+            ++b_idx;
+        }
+        if (cur < seg_end)
+        {
+            new_segments.push_back(new LLNormalTextSegment(seg_style, cur, seg_end, *this));
+        }
+    }
+
+    seg_list.swap(new_segments);
+}
+
+void LLScriptEditor::drawIndentGuides()
+{
+    if (mLineInfoList.empty() || !getFont())
+    {
+        return;
+    }
+
+    const LLWString& text = getWText();
+    const S32 text_len = (S32)text.size();
+    const S32 num_lines = (S32)mLineInfoList.size();
+    constexpr S32 INDENT_WIDTH = 4;
+
+    auto compute_line_indent = [&](S32 line_idx, bool& is_blank) -> S32
+    {
+        const S32 start = llclamp(mLineInfoList[line_idx].mDocIndexStart, 0, text_len);
+        S32 end = llclamp(mLineInfoList[line_idx].mDocIndexEnd, start, text_len);
+        while (end > start && text[end - 1] == L'\n')
+        {
+            --end;
+        }
+        S32 cols = 0;
+        is_blank = true;
+        for (S32 p = start; p < end; ++p)
+        {
+            const llwchar ch = text[p];
+            if (ch == L' ')
+            {
+                ++cols;
+            }
+            else if (ch == L'\t')
+            {
+                cols += INDENT_WIDTH - (cols % INDENT_WIDTH);
+            }
+            else
+            {
+                is_blank = false;
+                break;
+            }
+        }
+        return cols;
+    };
+
+    // Determine active { ... } scope around cursor for subtle highlight
+    S32 active_open_line = -1;
+    S32 active_close_line = -1;
+    S32 active_guide_col = -1;
+    const S32 cursor_pos = llclamp(mCursorPos, 0, text_len);
+    {
+        S32 depth = 0;
+        S32 open_pos = -1;
+        for (S32 p = cursor_pos - 1; p >= 0; --p)
+        {
+            const llwchar ch = text[p];
+            if (ch == L'}')
+            {
+                ++depth;
+            }
+            else if (ch == L'{')
+            {
+                if (depth == 0)
+                {
+                    open_pos = p;
+                    break;
+                }
+                --depth;
+            }
+        }
+        if (open_pos >= 0)
+        {
+            depth = 0;
+            S32 close_pos = -1;
+            for (S32 p = cursor_pos; p < text_len; ++p)
+            {
+                const llwchar ch = text[p];
+                if (ch == L'{')
+                {
+                    ++depth;
+                }
+                else if (ch == L'}')
+                {
+                    if (depth == 0)
+                    {
+                        close_pos = p;
+                        break;
+                    }
+                    --depth;
+                }
+            }
+            if (close_pos > open_pos)
+            {
+                active_open_line = getLineNumFromDocIndex(open_pos);
+                active_close_line = getLineNumFromDocIndex(close_pos);
+                bool open_blank = false;
+                active_guide_col = (compute_line_indent(active_open_line, open_blank) / INDENT_WIDTH) * INDENT_WIDTH;
+            }
+        }
+    }
+
+    const LLRect content_display_rect = getVisibleDocumentRect();
+    const S32 tx = mVisibleTextRect.mLeft - content_display_rect.mLeft;
+    const S32 ty = mVisibleTextRect.mBottom - content_display_rect.mBottom;
+    const F32 space_w = llmax(1.f, getFont()->getWidthF32(" "));
+    const F32 alpha = getCurrentTransparency();
+
+    LLRect clip_rect = mVisibleTextRect;
+    if (mShowMinimap)
+    {
+        clip_rect.mRight = llmin(clip_rect.mRight, getMinimapRect().mLeft);
+    }
+    if (clip_rect.getWidth() <= 0 || clip_rect.getHeight() <= 0)
+    {
+        return;
+    }
+
+    const LLColor4 base_guide_color(1.f, 1.f, 1.f, 0.10f * alpha);
+    const LLColor4 active_guide_color(1.f, 1.f, 1.f, 0.26f * alpha);
+
+    LLGLSUIDefault gls_ui;
+    gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+    LLLocalClipRect clip(clip_rect);
+
+    for (S32 i = 0; i < num_lines; ++i)
+    {
+        const line_info& line = mLineInfoList[i];
+        const S32 rect_top = line.mRect.mTop + ty;
+        const S32 rect_bottom = line.mRect.mBottom + ty;
+        if (rect_bottom > clip_rect.mTop)
+        {
+            continue;
+        }
+        if (rect_top < clip_rect.mBottom)
+        {
+            break;
+        }
+
+        bool is_blank = false;
+        S32 indent_cols = compute_line_indent(i, is_blank);
+        if (is_blank)
+        {
+            S32 prev_indent = 0;
+            for (S32 p = i - 1; p >= 0 && p >= i - 40; --p)
+            {
+                bool b = false;
+                S32 ind = compute_line_indent(p, b);
+                if (!b)
+                {
+                    prev_indent = ind;
+                    break;
+                }
+            }
+            S32 next_indent = 0;
+            for (S32 n = i + 1; n < num_lines && n <= i + 40; ++n)
+            {
+                bool b = false;
+                S32 ind = compute_line_indent(n, b);
+                if (!b)
+                {
+                    next_indent = ind;
+                    break;
+                }
+            }
+            indent_cols = llmin(prev_indent, next_indent);
+        }
+
+        const bool in_active_scope = (active_open_line >= 0 && i > active_open_line && i < active_close_line);
+        for (S32 col = 0; col < indent_cols; col += INDENT_WIDTH)
+        {
+            const S32 x = line.mRect.mLeft + tx + static_cast<S32>(llround((F32)col * space_w));
+            if (x < clip_rect.mLeft || x >= clip_rect.mRight)
+            {
+                continue;
+            }
+            const LLColor4& color = (in_active_scope && col == active_guide_col)
+                                        ? active_guide_color
+                                        : base_guide_color;
+            gl_rect_2d(x, rect_top, x + 1, rect_bottom, color);
+        }
+    }
+}
+
 void LLScriptEditor::applySyntaxSegments(const LLWString& text, const LLKeywords::segment_ops_t& ops)
 {
     // <FS:Ansariel> FIRE-20818: User-selectable font and size for script editor
@@ -626,6 +958,7 @@ void LLScriptEditor::applySyntaxSegments(const LLWString& text, const LLKeywords
 
     segment_vec_t segment_list;
     getKeywords().applySegmentOps(&segment_list, text, ops, *this, style);
+    applyBracketColorization(segment_list, text, ops, style);
 
     clearSegments();
     for (segment_vec_t::iterator list_it = segment_list.begin(); list_it != segment_list.end(); ++list_it)

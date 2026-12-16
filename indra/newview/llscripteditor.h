@@ -103,7 +103,12 @@ private:
         Inserting
     };
     void    drawLineNumbers();
+    void    drawIndentGuides();
     void    drawMinimap();
+    void    applyBracketColorization(segment_vec_t& seg_list,
+                                     const LLWString& text,
+                                     const LLKeywords::segment_ops_t& ops,
+                                     LLStyleConstSP base_style);
     LLRect  getMinimapRect() const;
     void    scrollMinimapToY(S32 y);
     bool    getLineAndColFromLocalPos(S32 x, S32 y, S32& out_line, S32& out_col) const;
