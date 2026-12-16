@@ -34,6 +34,7 @@
 #include "llsdserialize.h"
 #include "llviewerregion.h"
 #include "llcorehttputil.h"
+#include "llcoros.h"
 
 
 //-----------------------------------------------------------------------------
@@ -51,6 +52,22 @@ namespace
 
     constexpr U32     LLSD_SYNTAX_LSL_VERSION_EXPECTED = 2;
     const std::string LLSD_SYNTAX_LSL_VERSION_KEY("llsd-lsl-syntax-version");
+    constexpr U32     MAX_SYNTAX_FETCH_RETRIES = 8;
+    constexpr F32     INITIAL_RETRY_DELAY_SECS = 5.f;
+    constexpr F32     MAX_RETRY_DELAY_SECS     = 60.f;
+
+    bool shouldRetrySyntaxFetch(const LLCore::HttpStatus& status)
+    {
+        if (status.isHttpStatus())
+        {
+            const S32 code = static_cast<S32>(status.getType());
+            if (code >= 400 && code < 500 && code != 408 && code != 429)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
 
     const std::unordered_set<std::string> MEMCACHED_LLSD = {
         FILENAME_INTERNAL_LSL,
@@ -196,18 +213,43 @@ void LLSyntaxDefCache::fetchKeywordsFileCoro(std::string url, LLUUID syntax_id)
         return;
     }
 
-    LLSD result = httpAdapter->getAndSuspend(httpRequest, url);
-
-    LLSD httpResults = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
-    LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(httpResults);
-
-    mInflightFetches.erase(syntax_id);
-
-    if (!status)
+    LLSD result;
+    for (U32 attempt = 0; ; ++attempt)
     {
+        result = httpAdapter->getAndSuspend(httpRequest, url);
+
+        LLSD httpResults = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
+        LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(httpResults);
+
+        if (status)
+        {
+            break;
+        }
+
+        if (attempt < MAX_SYNTAX_FETCH_RETRIES && shouldRetrySyntaxFetch(status))
+        {
+            const F32 delay = llmin(MAX_RETRY_DELAY_SECS, INITIAL_RETRY_DELAY_SECS * (F32)(1U << attempt));
+            LL_WARNS("SyntaxLSL") << "Failed to fetch syntax file for syntax ID \"" << syntax_id
+                                  << "\" (" << status.toTerseString() << "). Retrying in " << delay
+                                  << "s (attempt " << (attempt + 1) << "/" << MAX_SYNTAX_FETCH_RETRIES << ")." << LL_ENDL;
+            llcoro::suspendUntilTimeout(delay);
+
+            if (!LLSyntaxDefCache::instanceExists() || LLApp::isExiting() || syntax_id != mSyntaxId || mCapabilityURL.empty())
+            {
+                mInflightFetches.erase(syntax_id);
+                return;
+            }
+            url = mCapabilityURL;
+            httpRequest = std::make_shared<LLCore::HttpRequest>();
+            continue;
+        }
+
         LL_WARNS("SyntaxLSL") << "Failed to fetch syntax file for syntax ID \"" << syntax_id << "\"" << LL_ENDL;
+        mInflightFetches.erase(syntax_id);
         return;
     }
+
+    mInflightFetches.erase(syntax_id);
 
     result.erase(LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS);
 
@@ -270,19 +312,44 @@ void LLSyntaxDefCache::fetchKeywordsDefsCoro(std::string url, LLUUID syntax_id)
         return;
     }
 
-    LLSD result = httpAdapter->getAndSuspend(httpRequest, url);
-
-    LLSD               httpResults = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
-    LLCore::HttpStatus status      = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(httpResults);
-
-    inflightDefsFetches.erase(syntax_id);
-
-    if (!status)
+    LLSD result;
+    for (U32 attempt = 0; ; ++attempt)
     {
+        result = httpAdapter->getAndSuspend(httpRequest, url);
+
+        LLSD               httpResults = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
+        LLCore::HttpStatus status      = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(httpResults);
+
+        if (status)
+        {
+            break;
+        }
+
+        if (attempt < MAX_SYNTAX_FETCH_RETRIES && shouldRetrySyntaxFetch(status))
+        {
+            const F32 delay = llmin(MAX_RETRY_DELAY_SECS, INITIAL_RETRY_DELAY_SECS * (F32)(1U << attempt));
+            LL_WARNS("SyntaxLSL") << "Failed to fetch syntax file \"" << syntax_id
+                                  << "\" (" << status.toTerseString() << "). Retrying in " << delay
+                                  << "s (attempt " << (attempt + 1) << "/" << MAX_SYNTAX_FETCH_RETRIES << ")." << LL_ENDL;
+            llcoro::suspendUntilTimeout(delay);
+
+            if (!LLSyntaxDefCache::instanceExists() || LLApp::isExiting() || syntax_id != mSyntaxId || mCapabilityURL.empty())
+            {
+                inflightDefsFetches.erase(syntax_id);
+                return;
+            }
+            url = mCapabilityURL;
+            httpRequest = std::make_shared<LLCore::HttpRequest>();
+            continue;
+        }
+
         LL_WARNS("SyntaxLSL") << "Failed to fetch syntax file \"" << syntax_id << "\"" << LL_ENDL;
+        inflightDefsFetches.erase(syntax_id);
         result.erase(LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS);
         return;
     }
+
+    inflightDefsFetches.erase(syntax_id);
 
     // Now we need to walk through the returned LLSD.  It consists of a map keyed on the file name containing a binary
     // blob of the actual file contents.
