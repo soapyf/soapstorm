@@ -53,6 +53,9 @@
 #include "v4color.h"
 #include "llcallingcard.h"
 
+#include <algorithm>
+#include <set>
+
 namespace
 {
 constexpr char             POSE_INTERNAL_FORMAT_FILE_MASK[]    = "*.xml";
@@ -60,6 +63,7 @@ constexpr char             POSE_INTERNAL_FORMAT_FILE_EXT[]     = ".xml";
 constexpr char             POSE_EXTERNAL_FORMAT_FILE_EXT[]     = ".bvh";
 constexpr char             POSE_SAVE_SUBDIRECTORY[]            = "poses";
 constexpr std::string_view POSE_PRESETS_HANDS_SUBDIRECTORY     = "hand_presets";
+constexpr std::string_view POSE_PRESETS_FACE_SUBDIRECTORY      = "face_presets";
 constexpr char             XML_LIST_HEADER_STRING_PREFIX[]     = "header_";
 constexpr char             XML_LIST_TITLE_STRING_PREFIX[]      = "title_";
 constexpr char             XML_JOINT_TRANSFORM_STRING_PREFIX[] = "joint_transform_";
@@ -68,6 +72,10 @@ constexpr char             XML_JOINT_DELTAROT_STRING_PREFIX[]  = "joint_delta_ro
 constexpr char             BVH_JOINT_TRANSFORM_STRING_PREFIX[] = "bvh_joint_transform_";
 constexpr std::string_view POSER_TRACKPAD_SENSITIVITY_SAVE_KEY = "FSPoserTrackpadSensitivity";
 constexpr std::string_view POSER_STOPPOSINGWHENCLOSED_SAVE_KEY = "FSPoserStopPosingWhenClosed";
+constexpr std::string_view POSER_AUTOSAVEWHENCLOSED_SAVE_KEY   = "FSPoserAutoSaveWhenClosed";
+constexpr char             AUTOSAVE_FILE_PREFIX[]              = "Autosave - ";
+constexpr size_t           AUTOSAVE_MINIMUM_EDITS              = 3;  // fewer net edits than this are not worth keeping
+constexpr size_t           AUTOSAVE_MAXIMUM_FILES              = 10; // the oldest beyond this are removed
 constexpr std::string_view POSER_SAVEEXTERNALFORMAT_SAVE_KEY   = "FSPoserSaveExternalFileAlso";
 constexpr std::string_view POSER_SAVECONFIRMREQUIRED_SAVE_KEY  = "FSPoserOnSaveConfirmOverwrite";
 constexpr std::string_view POSER_UNLOCKPELVISINBVH_SAVE_KEY    = "FSPoserPelvisUnlockedForBvhSave";
@@ -112,6 +120,8 @@ FSFloaterPoser::FSFloaterPoser(const LLSD& key) : LLFloater(key)
     mCommitCallbackRegistrar.add("Poser.BrowseCache", [this](LLUICtrl*, const LLSD&) { onClickBrowsePoseCache(); });
     mCommitCallbackRegistrar.add("Poser.LoadLeftHand", [this](LLUICtrl*, const LLSD&) { onClickLoadLeftHandPose(); });
     mCommitCallbackRegistrar.add("Poser.LoadRightHand", [this](LLUICtrl*, const LLSD&) { onClickLoadRightHandPose(); });
+    mCommitCallbackRegistrar.add("Poser.LoadFace", [this](LLUICtrl*, const LLSD&) { onClickLoadFacePose(false); });
+    mCommitCallbackRegistrar.add("Poser.LoadFaceSelected", [this](LLUICtrl*, const LLSD&) { onClickLoadFacePose(true); });
 
     mCommitCallbackRegistrar.add("Poser.FlipPose", [this](LLUICtrl*, const LLSD&) { onClickFlipPose(); });
     mCommitCallbackRegistrar.add("Poser.FlipJoint", [this](LLUICtrl*, const LLSD&) { onClickFlipSelectedJoints(); });
@@ -169,6 +179,21 @@ bool FSFloaterPoser::postBuild()
     mPoseSaveNameEditor->setPrevalidate(&LLTextValidate::validateASCIIPrintableNoPipe);
 
     mHandPresetsScrollList = getChild<LLScrollListCtrl>("hand_presets_scroll");
+    mFacePresetsScrollList = getChild<LLScrollListCtrl>("face_presets_scroll");
+    mFacePresetStrengthSlider = getChild<LLSliderCtrl>("face_preset_strength_slider");
+    mFacePresetStrengthSpnr   = getChild<LLUICtrl>("face_preset_strength_spinner");
+    mFacePresetStrengthSlider->setCommitCallback(
+        [this](LLUICtrl*, const LLSD&)
+        {
+            mFacePresetStrengthSpnr->setValue(mFacePresetStrengthSlider->getValue());
+            onFacePresetStrengthChanged();
+        });
+    mFacePresetStrengthSpnr->setCommitCallback(
+        [this](LLUICtrl*, const LLSD&)
+        {
+            mFacePresetStrengthSlider->setValue(mFacePresetStrengthSpnr->getValue());
+            onFacePresetStrengthChanged();
+        });
 
     mPosXSlider = getChild<LLSliderCtrl>("av_position_inout");
     mPosYSlider = getChild<LLSliderCtrl>("av_position_leftright");
@@ -200,6 +225,8 @@ bool FSFloaterPoser::postBuild()
     mTogglePosingBonesBtn = getChild<LLButton>("toggle_PosingSelectedBones");
     mToggleLockWorldRotBtn = getChild<LLButton>("toggle_LockWorldRotation");
     mToggleLockWorldRotBtn->setClickedCallback([this](LLUICtrl*, const LLSD&) { onClickLockWorldRotBtn(); });
+    mTogglePinJointBtn = getChild<LLButton>("toggle_PinJoint");
+    mTogglePinJointBtn->setClickedCallback([this](LLUICtrl*, const LLSD&) { onClickPinJointBtn(); });
 
     mToggleMirrorRotationBtn = getChild<LLButton>("button_toggleMirrorRotation");
     mToggleSympatheticRotationBtn = getChild<LLButton>("button_toggleSympatheticRotation");
@@ -222,7 +249,9 @@ bool FSFloaterPoser::postBuild()
     mTrackballButtonPnl = getChild<LLPanel>("trackball_button_panel");
     mPositionRotationPnl = getChild<LLPanel>("positionRotation_panel");
     mBodyJointsPnl = getChild<LLPanel>("body_joints_panel");
-    mFaceJointsPnl = getChild<LLPanel>("face_joints_panel");
+    mFaceTabs = getChild<LLTabContainer>("face_tabs");
+    mFaceJointsPnl = mFaceTabs->getChild<LLPanel>("face_joints_panel");
+    mFaceTabs->setCommitCallback([this](LLUICtrl*, const LLSD&) { specifyVisualManipulatorArea(); });
     mHandsTabs = getChild<LLTabContainer>("hands_tabs");
     mHandsJointsPnl = mHandsTabs->getChild<LLPanel>("hands_joints_panel");
     mMiscJointsPnl = getChild<LLPanel>("misc_joints_panel");
@@ -233,6 +262,7 @@ bool FSFloaterPoser::postBuild()
 
     mUnlockPelvisInBvhSaveCbx = getChild<LLCheckBoxCtrl>("unlock_pelvis_for_bvh_save_checkbox");
     mUnlockPelvisInBvhSaveCbx->setVisible(getSavingToBvh());
+    mPoserAnimator.setSavingToBvh(getSavingToBvh());
     mAlsoSaveBvhCbx = getChild<LLCheckBoxCtrl>("also_save_bvh_checkbox");
     mAlsoSaveBvhCbx->setCommitCallback([this](LLUICtrl*, const LLSD&) { onClickSavingToBvh(); });
 
@@ -265,6 +295,7 @@ void FSFloaterPoser::onOpen(const LLSD& key)
     refreshJointScrollListMembers();
     onJointTabSelect();
     refreshPoseScroll(mHandPresetsScrollList, POSE_PRESETS_HANDS_SUBDIRECTORY);
+    refreshPoseScroll(mFacePresetsScrollList, POSE_PRESETS_FACE_SUBDIRECTORY);
     startPosingSelf();
 
     enableVisualManipulators();
@@ -417,8 +448,12 @@ void FSFloaterPoser::specifyVisualManipulatorArea() const
     {
         if (activeTab == mBodyJointsPnl)
             area = POSER_JOINT_AREA_BODY;
-        else if (activeTab == mFaceJointsPnl)
-            area = POSER_JOINT_AREA_FACE;
+        else if (activeTab == mFaceTabs)
+        {
+            // the face presets work on the whole face, so its dots are hidden until the joints are showing again
+            if (mFaceTabs->getCurrentPanel() == mFaceJointsPnl)
+                area = POSER_JOINT_AREA_FACE;
+        }
         else if (activeTab == mHandsTabs)
             area = POSER_JOINT_AREA_HANDS;
         else if (activeTab == mMiscJointsPnl)
@@ -436,6 +471,10 @@ void FSFloaterPoser::onClose(bool app_quitting)
 {
     if (gSavedSettings.getBOOL(POSER_STOPPOSINGWHENCLOSED_SAVE_KEY))
     {
+        // must come first: only an avatar still being posed can be saved
+        if (gSavedSettings.getBOOL(POSER_AUTOSAVEWHENCLOSED_SAVE_KEY))
+            autoSaveAllPosedAvatars();
+
         stopPosingAllAvatars();
     }
 
@@ -619,53 +658,52 @@ void FSFloaterPoser::createUserPoseDirectoryIfNeeded()
     std::string userPath =
         gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, POSE_SAVE_SUBDIRECTORY);
 
-    std::string userHandPresetsPath = userPath + gDirUtilp->getDirDelimiter() + std::string(POSE_PRESETS_HANDS_SUBDIRECTORY);
-
     try
     {
-        if (!gDirUtilp->fileExists(userHandPresetsPath))
+        if (!gDirUtilp->fileExists(userPath))
         {
-            if (!gDirUtilp->fileExists(userPath))
-            {
-                LL_WARNS("Poser") << "Couldn't find folder: " << userPath << " - creating one." << LL_ENDL;
-                LLFile::mkdir(userPath);
-            }
-
-            if (!gDirUtilp->fileExists(userHandPresetsPath))
-            {
-                LL_WARNS("Poser") << "Couldn't find folder: " << userHandPresetsPath << " - creating one." << LL_ENDL;
-                LLFile::mkdir(userHandPresetsPath);
-            }
+            LL_WARNS("Poser") << "Couldn't find folder: " << userPath << " - creating one." << LL_ENDL;
+            LLFile::mkdir(userPath);
         }
 
-        std::string sourcePresetPath =
-            gDirUtilp->getExpandedFilename(LL_PATH_APP_SETTINGS, POSE_SAVE_SUBDIRECTORY, std::string(POSE_PRESETS_HANDS_SUBDIRECTORY));
-
-        if (!gDirUtilp->fileExists(sourcePresetPath))
+        for (std::string_view presetSubDirectory : { POSE_PRESETS_HANDS_SUBDIRECTORY, POSE_PRESETS_FACE_SUBDIRECTORY })
         {
-            LL_WARNS("Poser") << "Can not copy poser presets because failed to find path: " << sourcePresetPath << LL_ENDL;
-            return;
-        }
+            std::string userPresetsPath = userPath + gDirUtilp->getDirDelimiter() + std::string(presetSubDirectory);
+            if (!gDirUtilp->fileExists(userPresetsPath))
+            {
+                LL_WARNS("Poser") << "Couldn't find folder: " << userPresetsPath << " - creating one." << LL_ENDL;
+                LLFile::mkdir(userPresetsPath);
+            }
 
-        auto posesToCopy = gDirUtilp->getFilesInDir(sourcePresetPath);
-        for (const auto& pose : posesToCopy)
-        {
-            std::string source      = sourcePresetPath + gDirUtilp->getDirDelimiter() + pose;
-            std::string destination = userHandPresetsPath + gDirUtilp->getDirDelimiter() + pose;
+            std::string sourcePresetPath =
+                gDirUtilp->getExpandedFilename(LL_PATH_APP_SETTINGS, POSE_SAVE_SUBDIRECTORY, std::string(presetSubDirectory));
 
-            S32 sourceVersion = tryGetPoseVersion(source);
-            S32 destinationVersion = tryGetPoseVersion(destination);
-            if (destinationVersion >= sourceVersion)
+            if (!gDirUtilp->fileExists(sourcePresetPath))
+            {
+                LL_WARNS("Poser") << "Can not copy poser presets because failed to find path: " << sourcePresetPath << LL_ENDL;
                 continue;
-
-            if (gDirUtilp->fileExists(destination))
-            {
-                LL_WARNS("Poser") << "Removing pose file " << destination << " to replace with updated version " << LL_ENDL;
-                LLFile::remove(destination);
             }
 
-            if (!LLFile::copy(source, destination))
-                LL_WARNS("Poser") << "Failed to copy " << source << " to " << destination << LL_ENDL;
+            auto posesToCopy = gDirUtilp->getFilesInDir(sourcePresetPath);
+            for (const auto& pose : posesToCopy)
+            {
+                std::string source      = sourcePresetPath + gDirUtilp->getDirDelimiter() + pose;
+                std::string destination = userPresetsPath + gDirUtilp->getDirDelimiter() + pose;
+
+                S32 sourceVersion = tryGetPoseVersion(source);
+                S32 destinationVersion = tryGetPoseVersion(destination);
+                if (destinationVersion >= sourceVersion)
+                    continue;
+
+                if (gDirUtilp->fileExists(destination))
+                {
+                    LL_WARNS("Poser") << "Removing pose file " << destination << " to replace with updated version " << LL_ENDL;
+                    LLFile::remove(destination);
+                }
+
+                if (!LLFile::copy(source, destination))
+                    LL_WARNS("Poser") << "Failed to copy " << source << " to " << destination << LL_ENDL;
+            }
         }
     }
     catch (const std::exception& e)
@@ -747,6 +785,7 @@ bool FSFloaterPoser::savePoseToXml(LLVOAvatar* avatar, const std::string& poseFi
         return false;
     }
 
+    mPoserAnimator.markPoseSaved(avatar); // so closing does not autosave what has just been saved
     return true;
 }
 
@@ -772,6 +811,7 @@ void FSFloaterPoser::onClickToggleSelectedBoneEnabled()
     refreshRotationSlidersAndSpinners();
     refreshTrackpadCursor();
     refreshTextHighlightingOnJointScrollLists();
+    refreshPinButton();
 }
 
 void FSFloaterPoser::onClickFlipSelectedJoints()
@@ -787,32 +827,38 @@ void FSFloaterPoser::onClickFlipSelectedJoints()
     if (!mPoserAnimator.isPosingAvatar(avatar))
         return;
 
-    for (auto item : selectedJoints)
     {
-        // need to be posing the joint to flip
-        bool currentlyPosingJoint = mPoserAnimator.isPosingAvatarJoint(avatar, *item);
-        if (!currentlyPosingJoint)
-            continue;
+        FSScopedPoseEdit edit(mPoserAnimator, avatar, POSER_EDIT_FLIP);
 
-        auto oppositeJoint = mPoserAnimator.getPoserJointByName(item->mirrorJointName());
-        if (oppositeJoint)
+        for (auto item : selectedJoints)
         {
-            bool currentlyPosingOppositeJoint = mPoserAnimator.isPosingAvatarJoint(avatar, *oppositeJoint);
-            if (!currentlyPosingOppositeJoint)
+            // need to be posing the joint to flip
+            bool currentlyPosingJoint = mPoserAnimator.isPosingAvatarJoint(avatar, *item);
+            if (!currentlyPosingJoint)
                 continue;
-        }
 
-        // If one selects a joint and its opposite, this would otherwise flip each of them sequentially to yeild no net result.
-        // This allows the user to select a joint and its opposite, or only select one joint, and get the same result.
-        if (std::find(selectedJoints.begin(), selectedJoints.end(), oppositeJoint) != selectedJoints.end())
-        {
-            if (!item->dontFlipOnMirror())
-                continue;
-        }
+            auto oppositeJoint = mPoserAnimator.getPoserJointByName(item->mirrorJointName());
+            if (oppositeJoint)
+            {
+                bool currentlyPosingOppositeJoint = mPoserAnimator.isPosingAvatarJoint(avatar, *oppositeJoint);
+                if (!currentlyPosingOppositeJoint)
+                    continue;
+            }
 
-        mPoserAnimator.reflectJoint(avatar, item);
+            // If one selects a joint and its opposite, this would otherwise flip each of them sequentially to yeild no net result.
+            // This allows the user to select a joint and its opposite, or only select one joint, and get the same result.
+            if (std::find(selectedJoints.begin(), selectedJoints.end(), oppositeJoint) != selectedJoints.end())
+            {
+                if (!item->dontFlipOnMirror())
+                    continue;
+            }
+
+            mPoserAnimator.releasePinsAffectedBy(avatar, *item, true); // a flipped limb is no longer where its pin was
+            mPoserAnimator.reflectJoint(avatar, item);
+        }
     }
 
+    refreshPinButton();
     refreshRotationSlidersAndSpinners();
     enableOrDisableRedoAndUndoButton();
     refreshTrackpadCursor();
@@ -827,9 +873,12 @@ void FSFloaterPoser::onClickFlipPose()
     if (!mPoserAnimator.isPosingAvatar(avatar))
         return;
 
+    mPoserAnimator.clearAllPins(avatar); // the pins would be on the wrong side
     mPoserAnimator.flipEntirePose(avatar);
 
+    refreshPinButton();
     refreshRotationSlidersAndSpinners();
+    enableOrDisableRedoAndUndoButton();
     refreshTrackpadCursor();
 }
 
@@ -846,16 +895,24 @@ void FSFloaterPoser::onClickRecaptureSelectedBones()
     if (!mPoserAnimator.isPosingAvatar(avatar))
         return;
 
-    mPoserAnimator.updatePosingState(avatar, selectedJoints);
-
-    for (auto item : selectedJoints)
     {
-        bool currentlyPosing = mPoserAnimator.isPosingAvatarJoint(avatar, *item);
-        if (currentlyPosing)
-            continue;
+        FSScopedPoseEdit edit(mPoserAnimator, avatar, POSER_EDIT_RECAPTURE);
 
-        mPoserAnimator.recaptureJoint(avatar, *item);
+        mPoserAnimator.updatePosingState(avatar, selectedJoints);
+
+        for (auto item : selectedJoints)
+        {
+            bool currentlyPosing = mPoserAnimator.isPosingAvatarJoint(avatar, *item);
+            if (currentlyPosing)
+                continue;
+
+            // recapturing takes the joint from the animation again, which a pin would undo
+            mPoserAnimator.releasePinsAffectedBy(avatar, *item, false);
+            mPoserAnimator.recaptureJoint(avatar, *item);
+        }
     }
+
+    refreshPinButton();
 
     setSavePosesButtonText(true);
     refreshRotationSlidersAndSpinners();
@@ -952,8 +1009,10 @@ void FSFloaterPoser::onClickSymmetrize(const S32 ID)
     if (!mPoserAnimator.isPosingAvatar(avatar))
         return;
 
+    mPoserAnimator.clearAllPins(avatar); // copying one side over the other would fight any pin
     mPoserAnimator.symmetrizeLeftToRightOrRightToLeft(avatar, ID == 2);
 
+    refreshPinButton();
     refreshRotationSlidersAndSpinners();
     enableOrDisableRedoAndUndoButton();
     refreshTrackpadCursor();
@@ -1143,10 +1202,14 @@ void FSFloaterPoser::timedReload()
     if (loadPoseFromXml(avatar, mLoadPoseTimer->getPosePath(), mLoadPoseTimer->getLoadMethod()))
     {
         mLoadPoseTimer->completeLoading();
+        // rebuilding the lists would lose the selection, leaving the manipulator on a joint which is no longer selected
+        refreshTextHighlightingOnJointScrollLists();
         onJointTabSelect();
-        refreshJointScrollListMembers();
         setSavePosesButtonText(!mPoserAnimator.allBaseRotationsAreZero(avatar));
     }
+
+    enableOrDisableRedoAndUndoButton();
+    refreshPinButton();
 
     if (mLoadPoseTimer->loadCompleteOrFailed())
         setLoadingProgress(false);
@@ -1219,11 +1282,20 @@ S32 FSFloaterPoser::tryGetPoseVersion(std::string pathToPoseFile)
 
 void FSFloaterPoser::onClickLoadHandPose(bool isRightHand)
 {
+    if (!mHandPresetsScrollList)
+        return;
+
     LLScrollListItem* item = mHandPresetsScrollList->getFirstSelected();
     if (!item)
         return;
 
-    std::string poseName = item->getColumn(0)->getValue().asString();
+    LLScrollListCell* nameCell = item->getColumn(0);
+    if (!nameCell)
+        return;
+
+    std::string poseName = nameCell->getValue().asString();
+    if (poseName.empty())
+        return;
     std::string pathname = gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, POSE_SAVE_SUBDIRECTORY, std::string(POSE_PRESETS_HANDS_SUBDIRECTORY));
     if (!gDirUtilp->fileExists(pathname))
         return;
@@ -1239,11 +1311,110 @@ void FSFloaterPoser::onClickLoadHandPose(bool isRightHand)
     if (!mPoserAnimator.isPosingAvatar(avatar))
         return;
 
+    {
+        FSScopedPoseEdit edit(mPoserAnimator, avatar, POSER_EDIT_LOAD);
+
+        try
+        {
+            LLSD       pose;
+            llifstream infile;
+            LLVector3  vec3;
+
+            infile.open(fullPath);
+            if (!infile.is_open())
+                return;
+
+            while (!infile.eof())
+            {
+                S32 lineCount = LLSDSerialize::fromXML(pose, infile);
+                if (lineCount == LLSDParser::PARSE_FAILURE)
+                {
+                    LL_WARNS("Posing") << "Failed to parse loading a file for a hand: " << poseName << LL_ENDL;
+                    return;
+                }
+
+                for (LLSD::map_const_iterator itr = pose.beginMap(); itr != pose.endMap(); ++itr)
+                {
+                    std::string const& name        = itr->first;
+                    LLSD const&        control_map = itr->second;
+
+                    if (name.find("Hand") == std::string::npos)
+                        continue;
+                    if (isRightHand != (name.find("Left") == std::string::npos))
+                        continue;
+
+                    const FSPoserAnimator::FSPoserJoint* poserJoint = mPoserAnimator.getPoserJointByName(name);
+                    if (!poserJoint)
+                        continue;
+
+                    vec3.setValue(control_map["rotation"]);
+                    mPoserAnimator.loadJointRotation(avatar, poserJoint, true, true, vec3);
+                }
+            }
+
+            addBoldToScrollList(mHandJointsScrollList, avatar);
+        }
+        catch ( const std::exception& e )
+        {
+            LL_WARNS("Posing") << "Threw an exception trying to load a hand pose: " << poseName << " exception: " << e.what() << LL_ENDL;
+        }
+    }
+
+    onJointTabSelect(); // the edit has ended, so this refreshes the sliders, undo buttons and manipulators
+}
+
+void FSFloaterPoser::onClickLoadFacePose(bool selectedJointsOnly)
+{
+    if (!mFacePresetsScrollList || !mFaceJointsScrollList)
+        return;
+
+    LLScrollListItem* item = mFacePresetsScrollList->getFirstSelected();
+    if (!item)
+        return;
+
+    LLScrollListCell* nameCell = item->getColumn(0);
+    if (!nameCell)
+        return;
+
+    std::string poseName = nameCell->getValue().asString();
+    if (poseName.empty())
+        return;
+
+    std::string fullPath =
+        gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, POSE_SAVE_SUBDIRECTORY, std::string(POSE_PRESETS_FACE_SUBDIRECTORY), poseName + POSE_INTERNAL_FORMAT_FILE_EXT);
+    if (!gDirUtilp->fileExists(fullPath))
+        return;
+
+    LLVOAvatar* avatar = getUiSelectedAvatar();
+    if (!avatar)
+        return;
+    if (!havePermissionToAnimateAvatar(avatar) && !havePermissionToAnimateOtherAvatar(avatar))
+        return;
+    if (!mPoserAnimator.isPosingAvatar(avatar))
+        return;
+
+    std::set<std::string> selectedJointNames;
+    if (selectedJointsOnly)
+    {
+        for (auto selectedItem : mFaceJointsScrollList->getAllSelected())
+        {
+            if (!selectedItem)
+                continue;
+
+            LLScrollListCell* cell = selectedItem->getColumn(COL_UUID);
+            if (cell && !cell->getValue().asString().empty())
+                selectedJointNames.insert(cell->getValue().asString());
+        }
+
+        if (selectedJointNames.empty())
+            return;
+    }
+
+    std::map<std::string, LLSD> preset;
     try
     {
         LLSD       pose;
         llifstream infile;
-        LLVector3  vec3;
 
         infile.open(fullPath);
         if (!infile.is_open())
@@ -1254,35 +1425,115 @@ void FSFloaterPoser::onClickLoadHandPose(bool isRightHand)
             S32 lineCount = LLSDSerialize::fromXML(pose, infile);
             if (lineCount == LLSDParser::PARSE_FAILURE)
             {
-                LL_WARNS("Posing") << "Failed to parse loading a file for a hand: " << poseName << LL_ENDL;
+                LL_WARNS("Posing") << "Failed to parse loading a file for a face: " << poseName << LL_ENDL;
                 return;
             }
 
             for (LLSD::map_const_iterator itr = pose.beginMap(); itr != pose.endMap(); ++itr)
             {
-                std::string const& name        = itr->first;
-                LLSD const&        control_map = itr->second;
-
-                if (name.find("Hand") == std::string::npos)
-                    continue;
-                if (isRightHand != (name.find("Left") == std::string::npos))
+                if (!itr->second.isMap())
                     continue;
 
-                const FSPoserAnimator::FSPoserJoint* poserJoint = mPoserAnimator.getPoserJointByName(name);
-                if (!poserJoint)
+                const FSPoserAnimator::FSPoserJoint* poserJoint = mPoserAnimator.getPoserJointByName(itr->first);
+                if (!poserJoint || poserJoint->boneType() != FACE)
                     continue;
 
-                vec3.setValue(control_map["rotation"]);
-                mPoserAnimator.loadJointRotation(avatar, poserJoint, true, true, vec3);
+                if (selectedJointsOnly && !selectedJointNames.count(poserJoint->jointName()))
+                    continue;
+
+                preset[poserJoint->jointName()] = itr->second;
             }
         }
-
-        addBoldToScrollList(mHandJointsScrollList, avatar);
     }
-    catch ( const std::exception& e )
+    catch (const std::exception& e)
     {
-        LL_WARNS("Posing") << "Threw an exception trying to load a hand pose: " << poseName << " exception: " << e.what() << LL_ENDL;
+        LL_WARNS("Posing") << "Threw an exception trying to load a face pose: " << poseName << " exception: " << e.what() << LL_ENDL;
+        return;
     }
+
+    if (preset.empty())
+        return;
+
+    mAppliedFacePreset         = std::move(preset);
+    mAppliedFacePresetAvatarId = avatar->getID();
+    applyFacePreset(avatar);
+}
+
+void FSFloaterPoser::onFacePresetStrengthChanged()
+{
+    if (mAppliedFacePreset.empty())
+        return;
+
+    LLVOAvatar* avatar = getUiSelectedAvatar();
+    if (!avatar || avatar->getID() != mAppliedFacePresetAvatarId)
+        return;
+    if (!havePermissionToAnimateAvatar(avatar) && !havePermissionToAnimateOtherAvatar(avatar))
+        return;
+    if (!mPoserAnimator.isPosingAvatar(avatar))
+        return;
+
+    applyFacePreset(avatar);
+}
+
+void FSFloaterPoser::applyFacePreset(LLVOAvatar* avatar)
+{
+    if (!avatar || !mFacePresetStrengthSlider)
+        return;
+
+    // the preset's values are scaled: 100% applies them as saved, 0% returns the face to its base
+    F32 strength = llclamp(mFacePresetStrengthSlider->getValueF32(), 0.f, 200.f) / 100.f;
+
+    // reads a saved vector, if the preset has a well-formed one by that name
+    auto tryGetVector = [](const LLSD& values, const char* key, LLVector3& vec3) -> bool
+    {
+        if (!values.has(key))
+            return false;
+
+        const LLSD& value = values[key];
+        if (!value.isArray() || value.size() != 3)
+            return false;
+
+        vec3.setValue(value);
+        return true;
+    };
+
+    {
+        // changes of strength in quick succession merge into one undo step with this one
+        FSScopedPoseEdit edit(mPoserAnimator, avatar, POSER_EDIT_LOAD);
+        LLVector3        vec3;
+
+        for (const auto& [jointName, values] : mAppliedFacePreset)
+        {
+            if (!values.isMap())
+                continue;
+
+            const FSPoserAnimator::FSPoserJoint* poserJoint = mPoserAnimator.getPoserJointByName(jointName);
+            if (!poserJoint)
+                continue;
+
+            mPoserAnimator.setPosingAvatarJoint(avatar, *poserJoint, true);
+
+            if (tryGetVector(values, "position", vec3))
+                mPoserAnimator.loadJointPosition(avatar, poserJoint, true, vec3 * strength);
+
+            if (tryGetVector(values, "rotation", vec3))
+            {
+                // a face preset's rotations are made against the face's rest pose, as a hand preset's are, so the base
+                // rotation (whatever the head's own animation was doing when posing began) is zeroed, or it would
+                // distort the expression; the edit records this change, so the joint's earlier history stays undoable
+                mPoserAnimator.loadJointRotation(avatar, poserJoint, true, true, vec3 * strength, false);
+            }
+
+            if (tryGetVector(values, "scale", vec3))
+                mPoserAnimator.loadJointScale(avatar, poserJoint, true, vec3 * strength);
+        }
+
+        addBoldToScrollList(mFaceJointsScrollList, avatar);
+    }
+
+    // the edit has ended, so refresh the sliders, undo buttons and manipulators; the joint selection has not changed,
+    // so there is no joint to point out with the beacon
+    refreshControlsForSelectedJoints();
 }
 
 bool FSFloaterPoser::poseFileStartsFromTeePose(const std::string& poseFileName)
@@ -1337,6 +1588,10 @@ bool FSFloaterPoser::loadPoseFromXml(LLVOAvatar* avatar, const std::string& pose
     if (!mPoserAnimator.isPosingAvatar(avatar))
         return loadSuccess;
 
+    // a loaded pose replaces the limbs wholesale; a pin would pull them back to where they were
+    mPoserAnimator.clearAllPins(avatar);
+    refreshPinButton();
+
     std::string fullPath =
         gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, POSE_SAVE_SUBDIRECTORY, poseFileName + POSE_INTERNAL_FORMAT_FILE_EXT);
 
@@ -1365,6 +1620,10 @@ bool FSFloaterPoser::loadPoseFromXml(LLVOAvatar* avatar, const std::string& pose
         infile.open(fullPath);
         if (!infile.is_open())
             return loadSuccess;
+
+        // loading a pose starts afresh: nothing before it can be undone
+        mPoserAnimator.clearHistory(avatar);
+        mAppliedFacePreset.clear(); // nor should a change of face preset strength rework the face it loads
 
         loadSuccess = true;
         while (!infile.eof())
@@ -1500,6 +1759,87 @@ void FSFloaterPoser::stopPosingAllAvatars()
     }
 
     onAvatarSelect();
+}
+
+void FSFloaterPoser::autoSaveAllPosedAvatars()
+{
+    // Runs when closing, including when the viewer is quitting: no dialogs, no waiting, and nothing allowed to escape.
+    try
+    {
+        if (!gAgentAvatarp || gAgentAvatarp.isNull() || !mAvatarSelectionScrollList)
+            return;
+
+        std::set<std::string> namesUsed;
+        bool                  savedAny = false;
+        for (auto listItem : mAvatarSelectionScrollList->getAllData())
+        {
+            LLScrollListCell* uuidCell = listItem->getColumn(COL_UUID);
+            LLScrollListCell* nameCell = listItem->getColumn(COL_NAME);
+            if (!uuidCell || !nameCell)
+                continue;
+
+            LLVOAvatar* avatar = getAvatarByUuid(uuidCell->getValue().asUUID());
+            if (!avatar || !mPoserAnimator.isPosingAvatar(avatar))
+                continue;
+
+            if (mPoserAnimator.getUnsavedEditCount(avatar) < AUTOSAVE_MINIMUM_EDITS)
+                continue;
+
+            // a name which is safe in a file name; the same avatar gives the same name so its autosave is replaced, not added to
+            std::string name;
+            for (char c : nameCell->getValue().asString())
+                name += (c >= ' ' && c <= '~' && std::string_view("<>:\"/\\|?*").find(c) == std::string_view::npos) ? c : '_';
+            LLStringUtil::trim(name);
+            if (name.empty())
+                name = "avatar";
+
+            std::string fileName = AUTOSAVE_FILE_PREFIX + name;
+            for (S32 duplicate = 2; !namesUsed.insert(fileName).second; ++duplicate)
+                fileName = AUTOSAVE_FILE_PREFIX + name + " (" + std::to_string(duplicate) + ")";
+
+            if (savePoseToXml(avatar, fileName))
+            {
+                savedAny = true;
+                LL_INFOS("Poser") << "Autosaved pose as " << fileName << LL_ENDL;
+            }
+            else
+            {
+                LL_WARNS("Poser") << "Failed to autosave pose as " << fileName << LL_ENDL;
+            }
+        }
+
+        if (savedAny)
+            pruneAutoSaveFiles();
+    }
+    catch (const std::exception& e)
+    {
+        LL_WARNS("Poser") << "Exception caught autosaving poses: " << e.what() << LL_ENDL;
+    }
+}
+
+void FSFloaterPoser::pruneAutoSaveFiles() const
+{
+    std::string dir = gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, POSE_SAVE_SUBDIRECTORY);
+
+    std::vector<std::pair<time_t, std::string>> files; // modification time, path
+    std::string                                 file;
+    llstat                                      stat_data;
+    LLDirIterator                               dir_iter(dir, std::string(AUTOSAVE_FILE_PREFIX) + POSE_INTERNAL_FORMAT_FILE_MASK);
+    while (dir_iter.next(file))
+    {
+        std::string path = gDirUtilp->add(dir, file);
+        files.emplace_back(LLFile::stat(path, &stat_data) ? 0 : stat_data.st_mtime, path);
+    }
+
+    if (files.size() <= AUTOSAVE_MAXIMUM_FILES)
+        return;
+
+    std::sort(files.begin(), files.end(), [](const auto& a, const auto& b) { return a.first > b.first; }); // newest first
+    for (size_t i = AUTOSAVE_MAXIMUM_FILES; i < files.size(); ++i)
+    {
+        LL_INFOS("Poser") << "Removing old autosave " << files[i].second << LL_ENDL;
+        LLFile::remove(files[i].second);
+    }
 }
 
 void FSFloaterPoser::onPoseStartStop()
@@ -1793,14 +2133,10 @@ void FSFloaterPoser::onUndoLastChange()
     if (selectedJoints.empty())
         return;
 
-    for (auto item : selectedJoints)
-    {
-        bool currentlyPosing = mPoserAnimator.isPosingAvatarJoint(avatar, *item);
-        if (currentlyPosing)
-            mPoserAnimator.undoLastJointChange(avatar, *item, getUiSelectedBoneDeflectionStyle());
-    }
+    mPoserAnimator.undoOrRedo(avatar, getPosedSelectedJoints(avatar), false);
 
     enableOrDisableRedoAndUndoButton();
+    refreshPinButton();
     refreshRotationSlidersAndSpinners();
     refreshPositionSlidersAndSpinners();
     refreshScaleSlidersAndSpinners();
@@ -1816,7 +2152,13 @@ void FSFloaterPoser::onSetAvatarToTpose()
         return;
 
     setSavePosesButtonText(false);
+    mPoserAnimator.clearAllPins(avatar);
+
+    // This discards all undo history and must not itself be undoable: undo must never bring back rotations
+    // captured from an in-world animation once the record of that animation's ownership has been purged.
     mPoserAnimator.setAllAvatarStartingRotationsToZero(avatar);
+
+    refreshPinButton();
     refreshTextHighlightingOnJointScrollLists();
     enableOrDisableRedoAndUndoButton();
 }
@@ -1836,15 +2178,27 @@ void FSFloaterPoser::onResetJoint(const LLSD& data)
     if (selectedJoints.empty())
         return;
 
-    for (auto item : selectedJoints)
     {
-        bool currentlyPosing = mPoserAnimator.isPosingAvatarJoint(avatar, *item);
-        if (!currentlyPosing)
-            continue;
+        FSScopedPoseEdit edit(mPoserAnimator, avatar, POSER_EDIT_RESET);
 
-        mPoserAnimator.resetJoint(avatar, *item, getUiSelectedBoneDeflectionStyle());
+        // release pins before resetting anything, or they would re-bend joints which have just been reset
+        for (auto item : selectedJoints)
+        {
+            if (mPoserAnimator.isPosingAvatarJoint(avatar, *item))
+                mPoserAnimator.releasePinsOfLimb(avatar, *item, getUiSelectedBoneDeflectionStyle());
+        }
+
+        for (auto item : selectedJoints)
+        {
+            bool currentlyPosing = mPoserAnimator.isPosingAvatarJoint(avatar, *item);
+            if (!currentlyPosing)
+                continue;
+
+            mPoserAnimator.resetJoint(avatar, *item, getUiSelectedBoneDeflectionStyle());
+        }
     }
 
+    refreshPinButton();
     refreshRotationSlidersAndSpinners();
     refreshPositionSlidersAndSpinners();
     refreshScaleSlidersAndSpinners();
@@ -1866,14 +2220,10 @@ void FSFloaterPoser::onRedoLastChange()
     if (selectedJoints.empty())
         return;
 
-    for (auto item : selectedJoints)
-    {
-        bool currentlyPosing = mPoserAnimator.isPosingAvatarJoint(avatar, *item);
-        if (currentlyPosing)
-            mPoserAnimator.redoLastJointChange(avatar, *item, getUiSelectedBoneDeflectionStyle());
-    }
+    mPoserAnimator.undoOrRedo(avatar, getPosedSelectedJoints(avatar), true);
 
     enableOrDisableRedoAndUndoButton();
+    refreshPinButton();
     refreshRotationSlidersAndSpinners();
     refreshTrackpadCursor();
     refreshScaleSlidersAndSpinners();
@@ -1884,35 +2234,59 @@ void FSFloaterPoser::onRedoLastChange()
 
 void FSFloaterPoser::enableOrDisableRedoAndUndoButton()
 {
-    mRedoChangeBtn->setEnabled(false);
-    mUndoChangeBtn->setEnabled(false);
+    const FSPoseHistoryEntry* undoEntry = nullptr;
+    const FSPoseHistoryEntry* redoEntry = nullptr;
 
     LLVOAvatar* avatar = getUiSelectedAvatar();
-    if (!avatar)
-        return;
-
-    if (!mPoserAnimator.isPosingAvatar(avatar))
-        return;
-
-    auto selectedJoints = getUiSelectedPoserJoints();
-    if (selectedJoints.empty())
-        return;
-
-    bool shouldEnableRedoButton = false;
-    bool shouldEnableUndoButton = false;
-
-    for (auto item : selectedJoints)
+    if (avatar && mPoserAnimator.isPosingAvatar(avatar))
     {
-        bool currentlyPosing = mPoserAnimator.isPosingAvatarJoint(avatar, *item);
-        if (!currentlyPosing)
-            continue;
-
-        shouldEnableRedoButton |= mPoserAnimator.canRedoOrUndoJointChange(avatar, *item);
-        shouldEnableUndoButton |= mPoserAnimator.canRedoOrUndoJointChange(avatar, *item, true);
+        const auto joints = getPosedSelectedJoints(avatar);
+        undoEntry         = mPoserAnimator.getNextHistoryEntry(avatar, joints, false);
+        redoEntry         = mPoserAnimator.getNextHistoryEntry(avatar, joints, true);
     }
 
-    mRedoChangeBtn->setEnabled(shouldEnableRedoButton);
-    mUndoChangeBtn->setEnabled(shouldEnableUndoButton);
+    mUndoChangeBtn->setEnabled(undoEntry != nullptr);
+    mUndoChangeBtn->setToolTip(describeHistoryEntry(undoEntry, "history_undo"));
+    mRedoChangeBtn->setEnabled(redoEntry != nullptr);
+    mRedoChangeBtn->setToolTip(describeHistoryEntry(redoEntry, "history_redo"));
+}
+
+std::vector<const FSPoserAnimator::FSPoserJoint*> FSFloaterPoser::getPosedSelectedJoints(LLVOAvatar* avatar)
+{
+    std::vector<const FSPoserAnimator::FSPoserJoint*> joints;
+    for (auto item : getUiSelectedPoserJoints())
+    {
+        if (mPoserAnimator.isPosingAvatarJoint(avatar, *item))
+            joints.push_back(item);
+    }
+
+    return joints;
+}
+
+std::string FSFloaterPoser::describeHistoryEntry(const FSPoseHistoryEntry* entry, const std::string& stringPrefix)
+{
+    if (!entry)
+        return getString(stringPrefix + "_none");
+
+    // in the order of E_PoserEditKind
+    static const char* KIND_NAMES[] = { "rotate",    "move",       "scale", "reset", "flip", "recapture",
+                                        "flip_pose", "symmetrize", "load" };
+    static_assert(sizeof(KIND_NAMES) / sizeof(KIND_NAMES[0]) == POSER_EDIT_COUNT, "every kind of edit needs a name");
+
+    std::string description = getString(std::string("history_kind_") + KIND_NAMES[entry->kind]);
+    if (!entry->editedJoints.empty())
+    {
+        const std::string& jointName = *entry->editedJoints.begin();
+        description += " " + (hasString("title_" + jointName) ? getString("title_" + jointName) : jointName);
+
+        if (entry->editedJoints.size() > 1)
+            description += " (+" + std::to_string(entry->editedJoints.size() - 1) + ")";
+    }
+
+    LLStringUtil::format_map_t args;
+    args["[EDIT]"] = description;
+
+    return getString(stringPrefix + "_tip", args);
 }
 
 void FSFloaterPoser::onToggleVisualManipulators()
@@ -1931,7 +2305,7 @@ void FSFloaterPoser::selectJointByName(const std::string& jointName)
     std::vector<LLPanel*> panels = {
         mPositionRotationPnl,
         mBodyJointsPnl,
-        mFaceJointsPnl,
+        mFaceTabs,
         mHandsTabs,
         mMiscJointsPnl,
         mCollisionVolumesPnl
@@ -1952,9 +2326,11 @@ void FSFloaterPoser::selectJointByName(const std::string& jointName)
         LLPanel* panel = tabContainer->getPanelByIndex(i);
         tabContainer->selectTabPanel(panel);
 
-        // Hands tab has own tabpanel for hands and presets, want to select a joint
+        // Hands and face tabs have their own tabpanels for joints and presets, want to select a joint
         if (panel == mHandsTabs)
             mHandsTabs->selectTabPanel(mHandsJointsPnl);
+        else if (panel == mFaceTabs)
+            mFaceTabs->selectTabPanel(mFaceJointsPnl);
 
         auto scrollList = getScrollListForTab(panel);
         if (!scrollList)
@@ -1994,7 +2370,7 @@ LLScrollListCtrl* FSFloaterPoser::getScrollListForTab(LLPanel* tabPanel) const
     {
         return mBodyJointsScrollList;
     }
-    else if (tabPanel == mFaceJointsPnl)
+    else if (tabPanel == mFaceTabs)
     {
         return mFaceJointsScrollList;
     }
@@ -2377,6 +2753,7 @@ void FSFloaterPoser::setSelectedJointsPosition(const LLVector3& deltaPos)
     E_BoneDeflectionStyles defl  = getUiSelectedBoneDeflectionStyle();
     E_PoserReferenceFrame  frame = getReferenceFrame();
 
+    FSScopedPoseEdit edit(mPoserAnimator, avatar, POSER_EDIT_MOVE);
     for (auto item : getUiSelectedPoserJoints())
     {
         bool currentlyPosingJoint = mPoserAnimator.isPosingAvatarJoint(avatar, *item);
@@ -2404,6 +2781,7 @@ void FSFloaterPoser::setSelectedJointsRotation(const LLVector3& absoluteRot, con
     E_BoneDeflectionStyles deflection       = getUiSelectedBoneDeflectionStyle();
     E_PoserReferenceFrame  frame            = getReferenceFrame();
 
+    FSScopedPoseEdit edit(mPoserAnimator, avatar, POSER_EDIT_ROTATE);
     for (auto item : selectedJoints)
     {
         bool currentlyPosingJoint = mPoserAnimator.isPosingAvatarJoint(avatar, *item);
@@ -2446,6 +2824,7 @@ void FSFloaterPoser::setSelectedJointsScale(F32 x, F32 y, F32 z)
     E_BoneDeflectionStyles defl  = getUiSelectedBoneDeflectionStyle();
     E_PoserReferenceFrame  frame = getReferenceFrame();
 
+    FSScopedPoseEdit edit(mPoserAnimator, avatar, POSER_EDIT_SCALE);
     for (auto item : getUiSelectedPoserJoints())
     {
         bool currentlyPosingJoint = mPoserAnimator.isPosingAvatarJoint(avatar, *item);
@@ -2516,14 +2895,20 @@ LLVector3 FSFloaterPoser::getScaleOfFirstSelectedJoint() const
 
 void FSFloaterPoser::onJointTabSelect()
 {
+    markSelectedJointsToHighlight();
+    refreshControlsForSelectedJoints();
+}
+
+void FSFloaterPoser::refreshControlsForSelectedJoints()
+{
     refreshPositionSlidersAndSpinners();
     refreshRotationSlidersAndSpinners(); 
     refreshTrackpadCursor();
     enableOrDisableRedoAndUndoButton();
     refreshScaleSlidersAndSpinners();
-    markSelectedJointsToHighlight();
     specifyVisualManipulatorArea();
     updateVisualManipulators();
+    refreshPinButton();
 }
 
 E_BoneAxisTranslation FSFloaterPoser::getJointTranslation(E_PoserReferenceFrame frame, const std::string& jointName) const
@@ -3292,7 +3677,69 @@ bool FSFloaterPoser::getSavingToBvh() const
 void FSFloaterPoser::onClickSavingToBvh()
 {
     mUnlockPelvisInBvhSaveCbx->setVisible(getSavingToBvh());
+    mPoserAnimator.setSavingToBvh(getSavingToBvh());
     refreshTextHighlightingOnJointScrollLists();
+}
+
+void FSFloaterPoser::onClickPinJointBtn()
+{
+    LLVOAvatar* avatar = getUiSelectedAvatar();
+    if (!avatar || !mPoserAnimator.isPosingAvatar(avatar))
+        return;
+
+    std::vector<const FSPoserAnimator::FSPoserJoint*> pinnableJoints;
+    for (auto item : getUiSelectedPoserJoints())
+    {
+        if (FSPoserAnimator::jointIsPinnable(*item))
+            pinnableJoints.push_back(item);
+    }
+
+    if (pinnableJoints.empty())
+        return;
+
+    // If everything selected is pinned, release them. Otherwise pin them all, so a mixed selection ends up consistent.
+    bool allPinned = true;
+    for (auto item : pinnableJoints)
+        allPinned = allPinned && mPoserAnimator.getJointIsPinned(avatar, *item);
+
+    for (auto item : pinnableJoints)
+    {
+        if (allPinned)
+            mPoserAnimator.unpinJoint(avatar, *item);
+        else if (!mPoserAnimator.getJointIsPinned(avatar, *item))
+            mPoserAnimator.pinJoint(avatar, *item);
+    }
+
+    refreshPinButton();
+}
+
+void FSFloaterPoser::refreshPinButton()
+{
+    bool enablePin = false;
+    bool showPinned = false;
+
+    LLVOAvatar* avatar = getUiSelectedAvatar();
+    if (avatar && mPoserAnimator.isPosingAvatar(avatar) && havePermissionToAnimateAvatar(avatar))
+    {
+        bool allPinned = true;
+        for (auto item : getUiSelectedPoserJoints())
+        {
+            if (!FSPoserAnimator::jointIsPinnable(*item))
+                continue;
+
+            // a joint which is not being posed cannot be held where it is
+            if (!mPoserAnimator.isPosingAvatarJoint(avatar, *item))
+                continue;
+
+            enablePin = true;
+            allPinned = allPinned && mPoserAnimator.getJointIsPinned(avatar, *item);
+        }
+
+        showPinned = enablePin && allPinned;
+    }
+
+    mTogglePinJointBtn->setEnabled(enablePin);
+    mTogglePinJointBtn->setToggleState(showPinned);
 }
 
 void FSFloaterPoser::onClickLockWorldRotBtn()

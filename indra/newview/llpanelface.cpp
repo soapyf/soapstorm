@@ -549,8 +549,8 @@ bool LLPanelFace::postBuild()
 
     // <FS:Zi> Find all faces with same texture
     mBtnSelectSameDiff = getChild<LLButton>("btn_select_same_diff");
-    mBtnSelectSameSpec = getChild<LLButton>("btn_select_same_norm");
-    mBtnSelectSameNorm = getChild<LLButton>("btn_select_same_spec");
+    mBtnSelectSameSpec = getChild<LLButton>("btn_select_same_spec");
+    mBtnSelectSameNorm = getChild<LLButton>("btn_select_same_norm");
 
     mBtnSelectSameDiff->setEnabled(false);
     mBtnSelectSameSpec->setEnabled(false);
@@ -3124,7 +3124,7 @@ void LLPanelFace::updateVisibility(LLViewerObject* objectp /* = nullptr */)
     // <FS:CR> FIRE-11407 - Be consistant and hide this with the other controls
     mPlanarAlign->setVisible((show_material || show_media) && !show_pbr);
     mBtnTexFlipScaleU->setVisible((show_material || show_media) && !show_pbr);
-    mBtnTexFlipScaleU->setVisible((show_material || show_media) && !show_pbr);
+    mBtnTexFlipScaleV->setVisible((show_material || show_media) && !show_pbr);
     // </FS:CR>
 
     // Media controls

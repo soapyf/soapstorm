@@ -119,7 +119,6 @@
 #include "llviewerobjectlist.h"
 #include "llviewerregion.h"
 #include "NACLantispam.h"
-#include "nd/ndlogthrottle.h"
 // <SS:Nexii>
 #include "sssqueezedebug.h"
 // </SS:Nexii>
@@ -1033,13 +1032,6 @@ void handleContactListShowSearchChanged(const LLSD& newvalue)
 }
 // </FS:Ansariel>
 
-// <FS:Ansariel> Debug setting to disable log throttle
-void handleLogThrottleChanged(const LLSD& newvalue)
-{
-    nd::logging::setThrottleEnabled(newvalue.asBoolean());
-}
-// </FS:Ansariel>
-
 // <FS:Ansariel> FIRE-18250: Option to disable default eye movement
 void handleStaticEyesChanged()
 {
@@ -1653,9 +1645,6 @@ void settings_setup_listeners()
     //<FS:HG> FIRE-6340, FIRE-6567, FIRE-6809 - Setting Bandwidth issues
     setting_setup_signal_listener(gSavedSettings, "ThrottleBandwidthKBPS", handleBandwidthChanged);
     setting_setup_signal_listener(gSavedSettings, "FSContactListShowSearch", handleContactListShowSearchChanged);
-
-    // <FS:Ansariel> Debug setting to disable log throttle
-    setting_setup_signal_listener(gSavedSettings, "FSEnableLogThrottle", handleLogThrottleChanged);
 
     // <FS:Ansariel> FIRE-18250: Option to disable default eye movement
     setting_setup_signal_listener(gSavedSettings, "FSStaticEyesUUID", handleStaticEyesChanged);
