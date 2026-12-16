@@ -2,70 +2,56 @@
 
 # Soapstorm Viewer
 
-**[Soapstorm](https://github.com/soapyf/soapstorm) is an experimental fork of the [Firestorm Viewer](https://www.firestormviewer.org), a client for 3D virtual worlds such as Second Life and OpenSim.**
+**[Soapstorm](https://github.com/soapyf/soapstorm) is an experimental fork of the [Firestorm Viewer](https://www.firestormviewer.org) for 3D virtual worlds such as Second Life and OpenSim.**
 
----
+<br clear="left"/>
 
 > [!IMPORTANT]
-> **Looking for official Firestorm?**
-> This repository is a personal fork used for learning, exploring new ideas, and prototyping custom features. It is not an official release of Firestorm. If you are looking for the official, supported Firestorm viewer, please download it from the [Official Firestorm Website](https://www.firestormviewer.org/choose-your-platform/).
+> **Looking for official Firestorm?**  
+> This is a personal fork for experimenting and prototyping custom features, not an official Firestorm release. Download official builds from the [Firestorm Website](https://www.firestormviewer.org/choose-your-platform/).
 
 ---
 
-## About This Fork
+## Features & Attributions
 
-Soapstorm builds upon Firestorm to experiment with enhanced photography and avatar tools, an in-viewer animation and rigging suite, combat and camera controls, UI quality-of-life additions, and stability improvements:
+### Soap Frenzy (`soapyf`)
+- **Script Editor — Typography & Minimap:** Inconsolata Medium (`10.5pt`), 3× scroll speed, and a syntax-colored code minimap.
+- **Script Editor — Tabs & Split View:** Multi-tab host with drag-reordering, tear-off/cross-window docking, and 50/50 split panes (`Ctrl+\`).
+- **Script Editor — Box Selection:** Middle-mouse column selection with blinking multi-line carets and per-line clamping.
+- **Script Editor — Folding & Visual Aids:** Collapsible `{ ... }` blocks with gutter chevrons, bracket pair colorization, indent guides, current line highlight, bracket matching, and word occurrence highlights.
+- **Script Editor — Smart Editing & Hints:** Auto-closing pairs, smart `Enter` indent, keyword/function autocomplete (`Tab`/`Enter`), and live `PRIM_*` parameter hints.
+- **Script Editor — Errors & Themes:** Inline red error squiggles/minimap ticks mapped to the Script tab, throttled syntax retries, and a theme selector (**Default**, **VS Code Dark+**, and custom themes).
+- **Photography & Snapshots:** Holdout alpha transparent captures, Blender-style ortho toggle, portrait aspect swap & 90° roll, selective capture scopes, and 16:9 / 4:3 presets up to 8K.
+- **Mouselook & UI:** Smooth mouselook zoom, mouselook right-mouse event tracking, settings importer, deeded-object chat blocking by group, IM sync indicator, and Velopack auto-updates.
+- **Stability & Crash Fixes:** Numerous crash fixes and other improvements.
 
-- **In-Viewer Animation & Rigging Suite:**
-  - Integrated animation editor: pose, animate, retarget, and rig avatars and models directly inside the viewer.
-  - **Edit Objects in World (Ctrl+B):** Open the viewer Build window over the editor to move, rotate, and resize worn attachments directly on the posed avatar while the editor holds the pose.
-  - **Resize Skeleton (10% to 1000%):** Scale the avatar preview client-side with ground foot alignment, scaling hip moves, keyframes, and IK targets proportionately so sits and crouches preserve their depth.
-  - **Export Silent Rig for SL:** Export current pose joint positions as a rigged .dae deformer (with a 4mm pelvis triangle) to reshape skeletons and fit custom worn mechs or attachments by eye.
-  - **Textured Mesh Bodies:** Preview imported meshes and custom bodies with their own textures (local image files or packed in .glb / .fbx) with cut-out and see-through material support.
-  - **Push Hands Out of the Body:** Automatically pushes hands that sink into custom mesh bodies back out through the arms.
-  - **Safe Rig Export for SL:** Validates rigs prior to export and warns against structures that break in the SL mesh uploader, providing one-click fix buttons.
-  - **Mocap Clean-Up & Loop Tools:** Rebuild 1-2 frame mocap capture glitches (Remove Spikes), eliminate wandering hip drift (Remove Hip Travel), center root takes (Move to Origin), distribute seamless loop seams, and crop timeline ranges.
-- **Photography & Avatar Snapshot Suite:**
-  - Transparent avatar snapshot capture with holdout alpha mattes (clean avatar cutouts).
-  - Blender-style orthographic camera toggle with automatic perspective revert upon camera motion.
-  - Dedicated portrait aspect ratio swap and 90° roll controls directly on camera floaters.
-  - Selective avatar capture scopes (*Self*, *Self + Selected*, *All Avatars*).
-  - Categorized widescreen (16:9) and legacy (4:3) snapshot resolution presets up to 8K.
-- **Over-the-Shoulder (OTS) Camera & Combat Controls:**
-  - Over-the-shoulder (OTS) camera mode with collision detection, jitter smoothing, and shoulder-swap keybind.
-  - Fair-fire aim convergence (aim converges on the avatar under the crosshair rather than background geometry) and true-aim crosshair.
-  - Combat feedback overlays including hitmarkers, hit reports, custom crosshairs, and LSL-fed kill feed.
-- **Controls & Interaction:**
-  - Smooth mouselook zoom transitions with configurable duration and sensitivity sliders.
-  - Right mouse button hold tracking in mouselook for script events.
-  - Avatar Poser feature allowing you to pose avatars who have granted modification rights.
-- **Workflow & UI Improvements:**
-  - Material texture synchronization across selected faces.
-  - Quick bulk upload shortcut (Ctrl+U).
-  - Group-based nameplate tinting and dedicated Group Viewer floater.
-  - Customized login splash and built-in auto-update notification checks.
-  - Native Linux dialog support (`zenity` / `kdialog`) for Wayland and KDE Plasma environments.
-- **Stability & Performance:**
-  - Shutdown path error-handling improvements to prevent settings loss on abort.
-  - Fixes for texture purging and background file I/O safety.
+### Martin Pitt (`Martin-Pitt`)
+- **Squeeze BC7f & Alpha Mask Discard:** Binomial `bc7f` BC7 backend and early blended-alpha skip for mostly opaque textures.
+- **Camera, Audio & Queues:** Rez Queue, View Distance enhancements, extended Alt-Cam reach over void water, HUD anti-aliasing, and Long Sound Upload.
+- **Stability Fixes:** Remember joystick state and ghost temp attachment fixes.
+
+### squeedledorf/GunMetal-DX (`<GMDX>`)
+- **VATs Animation & Rigging Editor:** In-viewer pose/animation/retarget editor, `Ctrl+B` world edit, `10%`–`1000%` skeleton scaling, silent rig `.dae` export, textured `.glb`/`.fbx` bodies, SL upload validation, hand push-out, and mocap cleanup/loop tools.
+- **OTS Camera & Combat:** Over-the-shoulder camera, fair-fire aim convergence, custom crosshairs, hitmarkers, hit reports, LSL kill feed, and sound emitter blacklist.
+- **Game Controls:** Controller integration and mouselook overlay enhancements built on Linden Lab's `project/game-control`.
+- **Sharing:** Outfit/Loadout, Game Control sharing, and custom 3D Region Capture/Minimap.
+- **Platform & Stability:** SDL3 Linux window backend, custom login splash, background APR pool shutdown fix, UI mipmap support, and robustness fixes.
+
+### Magapahit
+- **Group Nameplate Tinting:** Group-based avatar nameplate tinting.
 
 ---
 
 ## Build Instructions
 
-For building from source, refer to the platform guides in [`doc/`](doc/):
-
-- [Windows](doc/building_windows.md)
-- [macOS](doc/building_macos.md)
-- [Linux](doc/building_linux.md)
+See the platform build guides in [`doc/`](doc/): [Windows](doc/building_windows.md) · [macOS](doc/building_macos.md) · [Linux](doc/building_linux.md)
 
 > [!NOTE]
-> This is a personal development fork. For official compiler support and community discussions regarding compiling Firestorm, visit the [Firestorm Self Compilers Group](https://tinyurl.com/firestorm-self-compilers).
+> For official compiler support and community help, visit the [Firestorm Self Compilers Group](https://tinyurl.com/firestorm-self-compilers).
 
 ---
 
 ## Upstream & Licensing
 
-- **Upstream:** Derived from the open-source [Firestorm Viewer](https://github.com/FirestormViewer/phoenix-firestorm), which in turn derives from Linden Lab's [Second Life Viewer](https://github.com/secondlife/viewer).
-- **License:** Licensed under the [GNU Lesser General Public License (LGPL)](doc/LGPL-license.txt).
-- **Policies:** Guided by Linden Lab's [Third-Party Viewer (TPV) Policy](https://secondlife.com/corporate/third-party-viewers) and [Code of Conduct](https://github.com/secondlife/viewer?tab=coc-ov-file).
+- **Upstream:** Derived from [Firestorm Viewer](https://github.com/FirestormViewer/phoenix-firestorm) and Linden Lab's [Second Life Viewer](https://github.com/secondlife/viewer). All upstream contributor commits are preserved in the git history.
+- **License:** [GNU Lesser General Public License (LGPL)](doc/LGPL-license.txt) · Guided by Linden Lab's [TPV Policy](https://secondlife.com/corporate/third-party-viewers) & [Code of Conduct](https://github.com/secondlife/viewer?tab=coc-ov-file).
