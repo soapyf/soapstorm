@@ -4426,9 +4426,17 @@ void LLMultiScriptEditor::moveTabToPane(LLFloater* floaterp, bool to_right_pane)
         if (!mRightPane->getVisible() && mSplitStack && mLeftPane)
         {
             const S32 half_w = llmax(220, (mSplitStack->getRect().getWidth() - 6) / 2);
-            mLeftPane->reshape(half_w, mLeftPane->getRect().getHeight());
-            mRightPane->reshape(half_w, mRightPane->getRect().getHeight());
             mRightPane->setVisible(true);
+            mSplitStack->updateLayout();
+
+            LLRect left_rect = mLeftPane->getRect();
+            left_rect.mRight = left_rect.mLeft + half_w;
+            mLeftPane->handleReshape(left_rect, true);
+
+            LLRect right_rect = mRightPane->getRect();
+            right_rect.mLeft = right_rect.mRight - half_w;
+            mRightPane->handleReshape(right_rect, true);
+
             mSplitStack->updateLayout();
         }
 
