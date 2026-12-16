@@ -316,6 +316,7 @@
              height="18"
              layout="topleft"
              left_pad="10"
+             top_delta="0"
              name="theme_combo"
              tool_tip="Script Editor Color Theme (open Preferences to create/save custom themes)"
              width="128" />
