@@ -476,3 +476,19 @@ private:
     std::string         mObjectName;
 };
 
+class LLMultiScriptEditor : public LLMultiFloater
+{
+public:
+    LLMultiScriptEditor(const LLSD& key);
+    ~LLMultiScriptEditor() override = default;
+
+    bool postBuild() override;
+    void onOpen(const LLSD& key) override;
+    void tabOpen(LLFloater* opened_floater, bool from_click) override;
+    void removeFloater(LLFloater* floaterp) override;
+    bool handleKeyHere(KEY key, MASK mask) override;
+
+    static LLMultiScriptEditor* getHostInstance();
+    static LLFloater* openScript(const std::string& name, const LLSD& key, bool focus = true);
+};
+

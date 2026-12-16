@@ -3673,3 +3673,133 @@ void LLLiveLSLEditor::setAssociatedExperience( LLHandle<LLLiveLSLEditor> editor,
         scriptEd->updateExperiencePanel();
     }
 }
+
+LLMultiScriptEditor::LLMultiScriptEditor(const LLSD& key)
+    : LLMultiFloater(key)
+{
+    mAutoResize = false;
+}
+
+bool LLMultiScriptEditor::postBuild()
+{
+    return LLMultiFloater::postBuild();
+}
+
+void LLMultiScriptEditor::onOpen(const LLSD& key)
+{
+    if (mTabContainer)
+    {
+        if (LLPreview* frontmost_preview = dynamic_cast<LLPreview*>(mTabContainer->getCurrentPanel()))
+        {
+            if (frontmost_preview->getAssetStatus() == LLPreview::PREVIEW_ASSET_UNLOADED)
+            {
+                frontmost_preview->loadAsset();
+            }
+        }
+    }
+    LLMultiFloater::onOpen(key);
+}
+
+void LLMultiScriptEditor::tabOpen(LLFloater* opened_floater, bool from_click)
+{
+    if (LLPreview* opened_preview = dynamic_cast<LLPreview*>(opened_floater))
+    {
+        if (opened_preview->getAssetStatus() == LLPreview::PREVIEW_ASSET_UNLOADED)
+        {
+            opened_preview->loadAsset();
+        }
+    }
+
+    LLFloaterSearchReplace* search_floater = LLFloaterReg::getTypedInstance<LLFloaterSearchReplace>("search_replace");
+    if (search_floater && search_floater->getDependee() == this)
+    {
+        if (LLPreviewLSL* preview_script = dynamic_cast<LLPreviewLSL*>(opened_floater))
+        {
+            LLFloaterSearchReplace::show(preview_script->getEditor());
+        }
+        else if (LLLiveLSLEditor* live_script = dynamic_cast<LLLiveLSLEditor*>(opened_floater))
+        {
+            LLFloaterSearchReplace::show(live_script->getEditor());
+        }
+        else
+        {
+            search_floater->setVisible(false);
+        }
+    }
+
+    updateFloaterTitle(opened_floater);
+}
+
+void LLMultiScriptEditor::removeFloater(LLFloater* floaterp)
+{
+    LLMultiFloater::removeFloater(floaterp);
+    if (getFloaterCount() == 0 && getVisible())
+    {
+        closeFloater();
+    }
+}
+
+bool LLMultiScriptEditor::handleKeyHere(KEY key, MASK mask)
+{
+    if (mask == MASK_CONTROL && (key == 'W' || key == 'w'))
+    {
+        if (LLFloater* active = getActiveFloater())
+        {
+            active->closeFloater();
+            return true;
+        }
+    }
+    else if (mask == MASK_CONTROL && key == KEY_TAB)
+    {
+        selectNextFloater();
+        return true;
+    }
+    else if (mask == (MASK_CONTROL | MASK_SHIFT) && key == KEY_TAB)
+    {
+        selectPrevFloater();
+        return true;
+    }
+    return LLMultiFloater::handleKeyHere(key, mask);
+}
+
+LLMultiScriptEditor* LLMultiScriptEditor::getHostInstance()
+{
+    return LLFloaterReg::getTypedInstance<LLMultiScriptEditor>("script_editor_host");
+}
+
+LLFloater* LLMultiScriptEditor::openScript(const std::string& name, const LLSD& key, bool focus)
+{
+    if (!gSavedSettings.getBOOL("FSScriptEditorTabbed") || LLFloater::getFloaterHost() != nullptr)
+    {
+        return LLFloaterReg::showInstance(name, key, focus);
+    }
+
+    LLMultiScriptEditor* host = getHostInstance();
+    if (!host)
+    {
+        return LLFloaterReg::showInstance(name, key, focus);
+    }
+
+    if (LLFloater* existing = LLFloaterReg::findInstance(name, key))
+    {
+        if (existing->getHost() != host)
+        {
+            host->addFloater(existing, true);
+        }
+        else
+        {
+            host->selectFloater(existing);
+        }
+        host->openFloater(LLSD());
+        host->setVisibleAndFrontmost(focus);
+        return existing;
+    }
+
+    LLFloater::setFloaterHost(host);
+    LLFloater* floater = LLFloaterReg::showInstance(name, key, focus);
+    LLFloater::setFloaterHost(nullptr);
+
+    host->openFloater(LLSD());
+    host->setVisibleAndFrontmost(focus);
+    return floater;
+}
