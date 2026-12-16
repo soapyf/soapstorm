@@ -29,6 +29,7 @@
 #include "lltabcontainer.h"
 #include "llviewereventrecorder.h"
 #include "llfocusmgr.h"
+#include "llwindow.h"
 #include "lllocalcliprect.h"
 #include "llrect.h"
 #include "llresizehandle.h"
@@ -243,6 +244,14 @@ LLTabContainer::LLTabContainer(const LLTabContainer::Params& p)
     mAllowRearrange(p.tab_allow_rearrange),
     mRearrangeSignal(NULL),
 // [/SL:KB]
+    mTabTearOffSignal(NULL),
+    mExternalDragDraw(false),
+    mDraggingTab(false),
+    mDraggingTornOff(false),
+    mDragStartX(0),
+    mDragStartY(0),
+    mDragCurrentX(0),
+    mDragCurrentY(0),
     mScrolled(false),
     mScrollPos(0),
     mScrollPosPixels(0),
@@ -330,6 +339,7 @@ LLTabContainer::~LLTabContainer()
 // [SL:KB] - Patch: UI-TabRearrange | Checked: 2012-05-05 (Catznip-3.3)
     delete mRearrangeSignal;
 // [/SL:KB]
+    delete mTabTearOffSignal;
 }
 
 //virtual
@@ -582,6 +592,57 @@ void LLTabContainer::draw()
 
     mPrevArrowBtn->setFlashing(false);
     mNextArrowBtn->setFlashing(false);
+
+    if (mDraggingTab && !mIsVertical && !getTabsHidden() && mCurrentTabIdx >= 0 && mCurrentTabIdx < (S32)mTabList.size())
+    {
+        if (LLButton* drag_btn = mTabList[mCurrentTabIdx]->mButton)
+        {
+            gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+            gl_rect_2d(drag_btn->getRect(), LLColor4(0.f, 0.f, 0.f, 0.35f));
+        }
+        if (!mExternalDragDraw)
+        {
+            drawDraggedTabInView(this);
+        }
+    }
+}
+
+void LLTabContainer::drawDraggedTabInView(const LLView* target_view)
+{
+    if (!target_view || !mDraggingTab || mIsVertical || getTabsHidden() || mCurrentTabIdx < 0 || mCurrentTabIdx >= (S32)mTabList.size())
+    {
+        return;
+    }
+
+    if (LLButton* drag_btn = mTabList[mCurrentTabIdx]->mButton)
+    {
+        const LLRect& btn_rect = drag_btn->getRect();
+        const S32 btn_w = btn_rect.getWidth();
+        const S32 btn_h = btn_rect.getHeight();
+        const S32 draw_left = mDraggingTornOff
+            ? (mDragCurrentX - btn_w / 2)
+            : llclamp(mDragCurrentX - btn_w / 2, LLPANEL_BORDER_WIDTH, llmax(LLPANEL_BORDER_WIDTH, getRect().getWidth() - btn_w - LLPANEL_BORDER_WIDTH));
+        const S32 draw_bottom = mDraggingTornOff
+            ? (mDragCurrentY - btn_h / 2)
+            : btn_rect.mBottom;
+
+        S32 target_x = draw_left;
+        S32 target_y = draw_bottom;
+        if (target_view != this)
+        {
+            localPointToOtherView(draw_left, draw_bottom, &target_x, &target_y, target_view);
+        }
+
+        gGL.pushUIMatrix();
+        gGL.translateUI((F32)target_x, (F32)target_y, 0.f);
+        drag_btn->draw();
+        gGL.popUIMatrix();
+    }
+}
+
+void LLTabContainer::getDragScreenPos(S32& screen_x, S32& screen_y) const
+{
+    localPointToScreen(mDragCurrentX, mDragCurrentY, &screen_x, &screen_y);
 }
 
 
@@ -649,6 +710,12 @@ bool LLTabContainer::handleMouseDown( S32 x, S32 y, MASK mask )
 //          index = llclamp(index, 0, tab_count-1);
 //          LLButton* tab_button = getTab(index)->mButton;
             gFocusMgr.setMouseCapture(this);
+            mDraggingTab = false;
+            mDraggingTornOff = false;
+            mDragStartX = x;
+            mDragStartY = y;
+            mDragCurrentX = x;
+            mDragCurrentY = y;
 //          tab_button->setFocus(true);
 // [SL:KB] - Patch: UI-TabRearrange | Checked: 2010-06-05 (Catznip-2.0)
             // Only set keyboard focus to the tab button of the active panel (if we have one) if the user actually clicked on it
@@ -708,6 +775,38 @@ bool LLTabContainer::handleHover( S32 x, S32 y, MASK mask )
         handled = LLPanel::handleHover(x, y, mask);
     }
 
+    if (mAllowRearrange && hasMouseCapture() && !mIsVertical && !getTabsHidden() && mCurrentTabIdx >= 0 && getTabCount() > 0)
+    {
+        mDragCurrentX = x;
+        mDragCurrentY = y;
+        if (!mDraggingTab && (llabs(x - mDragStartX) >= 5 || llabs(y - mDragStartY) >= 5))
+        {
+            mDraggingTab = true;
+        }
+
+        if (mDraggingTab)
+        {
+            mDraggingTornOff = isTabDraggedOut(x, y);
+
+            if (mDraggingTornOff)
+            {
+                if (LLWindow* window = getWindow())
+                {
+                    window->setCursor(UI_CURSOR_HAND);
+                }
+            }
+            else
+            {
+                if (LLWindow* window = getWindow())
+                {
+                    window->setCursor(UI_CURSOR_ARROW);
+                }
+                commitHoveredButton(x, y);
+            }
+            return true;
+        }
+    }
+
     F32 drag_delay = 0.25f; // filter out clicks from dragging
     if (mMouseDownTimer.getElapsedTimeF32() > drag_delay)
     {
@@ -759,9 +858,24 @@ bool LLTabContainer::handleMouseUp( S32 x, S32 y, MASK mask )
 
     commitHoveredButton(x, y);
     mMouseDownTimer.stop();
+    const bool was_dragging_tab = mDraggingTab;
+    mDraggingTab = false;
+    mDraggingTornOff = false;
     LLPanel* cur_panel = getCurrentPanel();
     if (hasMouseCapture())
     {
+        if (mTabTearOffSignal && mAllowRearrange && was_dragging_tab && !mIsVertical && !mTabsHidden && getTabCount() > 0 && cur_panel)
+        {
+            if (isTabDraggedOut(x, y))
+            {
+                S32 screen_x = 0;
+                S32 screen_y = 0;
+                localPointToScreen(x, y, &screen_x, &screen_y);
+                gFocusMgr.setMouseCapture(NULL);
+                (*mTabTearOffSignal)(cur_panel, screen_x, screen_y);
+                return true;
+            }
+        }
         if (cur_panel)
         {
             if (!cur_panel->focusFirstItem(false))
@@ -2614,6 +2728,27 @@ boost::signals2::connection LLTabContainer::setRearrangeCallback(const tab_rearr
     return mRearrangeSignal->connect(cb);
 }
 // [/SL:KB]
+
+boost::signals2::connection LLTabContainer::setTearOffCallback(const tab_tear_off_signal_t::slot_type& cb)
+{
+    if (!mTabTearOffSignal)
+        mTabTearOffSignal = new tab_tear_off_signal_t();
+    return mTabTearOffSignal->connect(cb);
+}
+
+bool LLTabContainer::isTabDraggedOut(S32 x, S32 y) const
+{
+    if (mTabList.empty())
+    {
+        return false;
+    }
+    constexpr S32 TEAR_OFF_THRESHOLD = 48;
+    const LLRect& first_btn_rect = mTabList[0]->mButton->getRect();
+    const LLRect& container_rect = getLocalRect();
+    const bool outside_v = (y < first_btn_rect.mBottom - TEAR_OFF_THRESHOLD || y > first_btn_rect.mTop + TEAR_OFF_THRESHOLD);
+    const bool outside_h = (x < container_rect.mLeft - TEAR_OFF_THRESHOLD || x > container_rect.mRight + TEAR_OFF_THRESHOLD);
+    return outside_v || outside_h;
+}
 
 // <FS:minerjr> [FIRE-36603] - LLTabContainer - Add button label to the tool tip when too long
 // Helper method to check if the label can be used as a tool tip if the label is truncated.

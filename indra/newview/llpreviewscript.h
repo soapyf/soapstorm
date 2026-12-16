@@ -43,6 +43,8 @@ class LLMessageSystem;
 class LLScriptEditor;
 class LLButton;
 class LLCheckBoxCtrl;
+class LLLayoutStack;
+class LLLayoutPanel;
 class LLScrollListCtrl;
 class LLViewerObject;
 struct  LLEntryAndEdCore;
@@ -158,6 +160,8 @@ public:
     static void     onBtnLoadFromFile(void*);
     static void     onBtnSaveToFile(void*);
     static void     onBtnPrefs(void*);  // <FS:CR> Advanced Script Editor
+    void            onThemeComboCommit();
+    void            refreshThemeCombo();
 
     static void     loadScriptFromFile(const std::vector<std::string>& filenames, void* data);
     static void     saveScriptToFile(const std::vector<std::string>& filenames, void* data);
@@ -256,6 +260,7 @@ private:
     LLTextBox*      mLineCol = nullptr;
     LLButton*       mSaveBtn = nullptr;
     LLComboBox*     mCompileTarget = nullptr;
+    LLComboBox*     mThemeCombo = nullptr;
 
 // <FS:CR> Advanced Script Editor
     LLButton*       mSaveBtn2;  //  // <FS:Zi> support extra save button
@@ -474,5 +479,41 @@ private:
     LLSD                mExperienceIds;
     LLHandle<LLFloater> mExperienceProfile;
     std::string         mObjectName;
+};
+
+class LLMultiScriptEditor : public LLMultiFloater
+{
+public:
+    LLMultiScriptEditor(const LLSD& key);
+    ~LLMultiScriptEditor() override = default;
+
+    bool postBuild() override;
+    void draw() override;
+    void onOpen(const LLSD& key) override;
+    void setFocus(bool b) override;
+    void tabOpen(LLFloater* opened_floater, bool from_click) override;
+    void showFloater(LLFloater* floaterp, LLTabContainer::eInsertionPoint insertion_point = LLTabContainer::END) override;
+    bool selectFloater(LLFloater* floaterp) override;
+    void removeFloater(LLFloater* floaterp) override;
+    bool closeAllFloaters() override;
+    void updateFloaterTitle(LLFloater* floaterp) override;
+    bool handleKeyHere(KEY key, MASK mask) override;
+
+    static LLMultiScriptEditor* getHostInstance();
+    static LLFloater* openScript(const std::string& name, const LLSD& key, bool focus = true);
+
+private:
+    void onSecondaryTabSelected();
+    void onTabTearOff(LLPanel* panel, S32 screen_x, S32 screen_y);
+    void moveTabToPane(LLFloater* floaterp, bool to_right_pane);
+    S32  getTotalTabCount() const;
+    LLFloater* getFocusedTabFloater() const;
+
+    LLLayoutStack*  mSplitStack            { nullptr };
+    LLLayoutPanel*  mLeftPane              { nullptr };
+    LLLayoutPanel*  mRightPane             { nullptr };
+    LLTabContainer* mSecondaryTabContainer { nullptr };
+    bool            mPendingCloseIfEmpty   { false };
+    static LLHandle<LLMultiScriptEditor> sLastFocusedHost;
 };
 

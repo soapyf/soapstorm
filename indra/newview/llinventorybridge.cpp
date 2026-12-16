@@ -63,6 +63,7 @@
 #include "llmarketplacefunctions.h"
 #include "llnotifications.h"
 #include "llnotificationsutil.h"
+#include "llpreviewscript.h"
 #include "llpreviewanim.h"
 #include "llpreviewgesture.h"
 #include "llpreviewtexture.h"
@@ -9371,7 +9372,7 @@ public:
         LLViewerInventoryItem* item = getItem();
         if (item)
         {
-            LLFloaterReg::showInstance("preview_script", LLSD(mUUID), TAKE_FOCUS_YES);
+            LLMultiScriptEditor::openScript("preview_script", LLSD(mUUID), TAKE_FOCUS_YES);
         }
         LLInvFVBridgeAction::doIt();
     }

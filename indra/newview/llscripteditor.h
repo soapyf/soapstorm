@@ -47,6 +47,21 @@ public:
     // LLView override
     void    draw() override;
     bool    postBuild() override;
+    bool    handleMouseDown(S32 x, S32 y, MASK mask) override;
+    bool    handleDoubleClick(S32 x, S32 y, MASK mask) override;
+    bool    handleMouseUp(S32 x, S32 y, MASK mask) override;
+    bool    handleMiddleMouseDown(S32 x, S32 y, MASK mask) override;
+    bool    handleMiddleMouseUp(S32 x, S32 y, MASK mask) override;
+    bool    handleHover(S32 x, S32 y, MASK mask) override;
+    bool    handleScrollWheel(S32 x, S32 y, S32 clicks) override;
+    bool    handleUnicodeCharHere(llwchar uni_char) override;
+
+    void    cut() override;
+    bool    canCut() const override;
+    void    copy() override;
+    bool    canCopy() const override;
+    void    paste() override;
+    void    deselect() override;
 
     // <FS> Improved Home-key behavior
     // LLTextBase override
@@ -61,6 +76,16 @@ public:
     bool    getIsLuauLanguage() { return mLuauLanguage; }
     void    setLuauLanguage(bool luau_language) { mLuauLanguage = luau_language; }
     U32     getKeywordsGeneration() const { return mKeywordsGeneration; }
+    struct CompileError
+    {
+        S32         line;
+        S32         col;
+        std::string message;
+    };
+
+    void    setCompileErrors(const std::vector<CompileError>& errors);
+    void    clearCompileErrors();
+    void    refreshThemeColors();
     void    applySyntaxSegments(const LLWString& text, const LLKeywords::segment_ops_t& ops);
 
     // <FS:Ansariel> FIRE-20818: User-selectable font and size for script editor
@@ -88,7 +113,56 @@ private:
         Building,
         Inserting
     };
+    struct FoldRegion
+    {
+        S32  start_line;
+        S32  end_line;
+        bool collapsed;
+    };
+
+    struct AutocompleteItem
+    {
+        LLWString   label;
+        LLWString   tooltip;
+        LLColor4    color;
+        LLKeywordToken::ETokenType type;
+        bool        exact_prefix;
+    };
+
     void    drawLineNumbers();
+    void    drawCurrentLineHighlight();
+    void    drawBracketAndOccurrenceHighlights();
+    void    drawCompileErrors();
+    void    drawIndentGuides();
+    void    drawFoldPlaceholders();
+    void    drawParameterHint();
+    void    drawAutocompletePopup();
+    void    drawMinimap();
+    void    updateAutocomplete();
+    void    dismissAutocomplete();
+    bool    acceptAutocomplete();
+    void    updateFoldRegions();
+    void    rebuildHiddenLines();
+    bool    toggleFoldAtLine(S32 doc_line_num);
+    bool    unfoldContainingPos(S32 doc_pos);
+    S32     getFoldRegionIndex(S32 start_line) const;
+    S32     getFoldLineAtPos(S32 x, S32 y) const;
+    S32     getLogicalLineFromDocIndex(S32 doc_pos) const;
+    LLRect  getFoldPillRect(S32 visible_line_idx) const;
+    bool    isDocLineHidden(S32 doc_line_num) const override;
+    S32     getExtraBottomPadding() const override;
+    void    applyBracketColorization(segment_vec_t& seg_list,
+                                     const LLWString& text,
+                                     const LLKeywords::segment_ops_t& ops,
+                                     LLStyleConstSP base_style);
+    LLRect  getMinimapRect() const;
+    void    scrollMinimapToY(S32 y);
+    bool    getLineAndColFromLocalPos(S32 x, S32 y, S32& out_line, S32& out_col) const;
+    S32     getLineLength(S32 line_idx) const;
+    F32     getXForLineCol(S32 line_idx, S32 col) const;
+    void    clearBoxSelection();
+    void    replaceBoxSelection(const LLWString& insert_str, bool is_backspace, bool is_delete);
+    void  drawCursor() override;
     void  updateSegments() override;
     void  drawSelectionBackground() override;
     void    ensureSyntaxWorker();
@@ -110,6 +184,28 @@ private:
     bool        mLuauLanguage;
 
     bool        mShowLineNumbers;
+    bool        mShowMinimap;
+    bool        mDraggingMinimap;
+    bool        mBoxSelecting;
+    bool        mHasBoxSelection;
+    S32         mBoxStartLine;
+    S32         mBoxStartCol;
+    S32         mBoxEndLine;
+    S32         mBoxEndCol;
+    std::vector<S32> mBoxPerLineCols;
+    std::vector<FoldRegion> mFoldRegions;
+    std::vector<bool> mHiddenDocLines;
+    S32         mFoldTextGeneration;
+    S32         mHoveredFoldLine;
+    S32         mAutoClosePos;
+    std::vector<CompileError> mCompileErrors;
+    bool        mHasErrorTooltip;
+    bool        mAutocompleteOpen;
+    S32         mAutocompleteStartPos;
+    S32         mAutocompleteSelectedIdx;
+    S32         mAutocompleteScrollOffset;
+    LLRect      mAutocompleteRect;
+    std::vector<AutocompleteItem> mAutocompleteItems;
     bool mUseDefaultFontSize;
     U32         mKeywordsGeneration;
     S32         mLastQueuedTextGeneration;
@@ -129,6 +225,33 @@ private:
     U32         mPendingApplyKeywordsGeneration;
     bool        mPendingApplyDisableHighlight;
     LLKeywords* mPendingApplyKeywords;
+};
+
+class LLScriptThemeMgr
+{
+public:
+    static LLScriptThemeMgr& instance();
+
+    void ensureLoaded();
+    std::vector<std::string> getThemeNames();
+    std::string getActiveThemeName() const;
+    bool isBuiltInTheme(const std::string& name) const;
+    bool applyTheme(const std::string& name);
+    bool saveCustomTheme(const std::string& name);
+    bool deleteCustomTheme(const std::string& name);
+
+private:
+    LLScriptThemeMgr() = default;
+    using ColorMap = std::map<std::string, LLColor4>;
+
+    void registerBuiltInThemes();
+    void loadCustomThemes();
+    std::string getThemesDir() const;
+    static std::string sanitizeFileName(const std::string& name);
+
+    bool mLoaded = false;
+    std::map<std::string, ColorMap> mThemes;
+    std::set<std::string> mBuiltInNames;
 };
 
 #endif // LL_SCRIPTEDITOR_H

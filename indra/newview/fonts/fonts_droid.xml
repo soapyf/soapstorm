@@ -109,6 +109,11 @@
     <file>CascadiaCode-Light.ttf</file>
   </font>
 
+  <font name="Inconsolata"
+	comment="Name of an optional Inconsolata font used for the script editor">
+    <file font_hinting="no_hinting">Inconsolata-Medium.ttf</file>
+  </font>
+
   <font name="DejaVu"
 	comment="Name of DejaVu font">
     <file>DroidSans.ttf</file>
@@ -201,6 +206,10 @@
   <font_size name="Cascadia"
 	     comment="Size for monospaced font (points, or 1/72 of an inch)"
 	     size="8.6"
+	     />
+  <font_size name="Inconsolata"
+	     comment="Size for monospaced font (points, or 1/72 of an inch)"
+	     size="10.5"
 	     />
   <font_size name="Huge"
 	     comment="Size of huge font (points, or 1/72 of an inch)"

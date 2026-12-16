@@ -2,7 +2,7 @@
 <floater
  legacy_header_height="18"
  can_resize="false"
- height="680"
+ height="718"
  layout="topleft"
  name="floater_script_colors"
  help_topic="lsl_editor_preferences"
@@ -668,11 +668,48 @@ default
 		width="200"
 		label="Enable recompile button (useful for #include scripts)" />
         
+	<text
+		follows="left|top"
+		height="15"
+		layout="topleft"
+		left="12"
+		name="custom_theme_label"
+		top_pad="8"
+		width="180">
+		Save Custom Theme:
+	</text>
+	<line_editor
+		follows="left|top"
+		height="20"
+		layout="topleft"
+		left="15"
+		name="custom_theme_name"
+		top_pad="4"
+		width="140" />
+	<button
+		follows="left|top"
+		height="20"
+		layout="topleft"
+		left_pad="6"
+		name="save_custom_theme_btn"
+		top_delta="0"
+		width="75"
+		label="Save" />
+	<button
+		follows="left|top"
+		height="20"
+		layout="topleft"
+		left_pad="6"
+		name="delete_custom_theme_btn"
+		top_delta="0"
+		width="75"
+		label="Delete" />
+
 	<button
 		follows="top|left"
 		height="23"
 		layout="topleft"
-		top_pad="6"
+		top_pad="8"
 		left="115"
 		name="close_btn"
 		width="100"

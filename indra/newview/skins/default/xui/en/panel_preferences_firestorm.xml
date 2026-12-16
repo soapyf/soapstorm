@@ -1865,6 +1865,7 @@
              <combo_item name="Monospace" value="Monospace" label="Monospace"/>
              <combo_item name="Scripting" value="Scripting" label="Scripting"/>
              <combo_item name="Cascadia" value="Cascadia" label="Cascadia Code"/>
+             <combo_item name="Inconsolata" value="Inconsolata" label="Inconsolata"/>
         </combo_box>
         <text
          top_delta="5"
@@ -1889,6 +1890,7 @@
              <combo_item name="Monospace" value="Monospace" label="Monospace default"/>
              <combo_item name="Scripting" value="Scripting" label="Scripting default"/>
              <combo_item name="Cascadia" value="Cascadia" label="Cascadia Code default"/>
+             <combo_item name="Inconsolata" value="Inconsolata" label="Inconsolata default"/>
              <combo_item name="Small" value="Small" label="Small"/>
              <combo_item name="Medium" value="Medium" label="Medium"/>
              <combo_item name="Large" value="Large" label="Large"/>

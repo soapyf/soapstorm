@@ -693,7 +693,7 @@ protected:
 // [SL:KB] - Patch: Control-TextHighlight | Checked: 2013-12-30 (Catznip-3.6)
     void                            drawHighlightsBackground(const highlight_list_t& highlights, const LLColor4& color);
 // [/SL:KB]
-    void                            drawCursor();
+    virtual void                    drawCursor();
     void                            drawText();
     void                            drawHighlightedBackground();
 
@@ -715,6 +715,8 @@ protected:
     void                            clearSegments();
     void                            createDefaultSegment();
     virtual void                    updateSegments();
+    virtual bool                    isDocLineHidden(S32 doc_line_num) const { return false; }
+    virtual S32                     getExtraBottomPadding() const { return 0; }
     void                            insertSegment(LLTextSegmentPtr segment_to_insert);
     const LLStyle::Params&          getStyleParams();
 

@@ -1028,7 +1028,7 @@ void LLTextBase::drawText()
         if (next_line < getLineCount())
         {
             next_start = getLineStart(next_line);
-            line_end = next_start;
+            line_end = line.mDocIndexEnd;
         }
 
         LLRectf text_rect((F32)line.mRect.mLeft, (F32)line.mRect.mTop, (F32)line.mRect.mRight, (F32)line.mRect.mBottom);
@@ -2094,32 +2094,40 @@ void LLTextBase::reflow()
                             text_left + text_actual_width,
                             cur_top - line_height);
 
+            const bool hide_line = isDocLineHidden(line_count);
+
             // if we didn't finish the current segment...
             if (last_segment_char_on_line < segment->getEnd())
             {
                 // add line info and keep going
-                mLineInfoList.push_back(line_info(
-                                            line_start_index,
-                                            last_segment_char_on_line,
-                                            line_rect,
-                                            line_count));
+                if (!hide_line)
+                {
+                    mLineInfoList.push_back(line_info(
+                                                line_start_index,
+                                                last_segment_char_on_line,
+                                                line_rect,
+                                                line_count));
 
+                    cur_top -= ll_round((F32)line_height * mLineSpacingMult) + mLineSpacingPixels;
+                    cur_top -= font_line_spacing_adjustment; // <FS:MJR> [FIRE-36802] - Font - Line and Paragraph spacing
+                }
                 line_start_index = segment->getStart() + seg_offset;
-                cur_top -= ll_round((F32)line_height * mLineSpacingMult) + mLineSpacingPixels;
-                cur_top -= font_line_spacing_adjustment; // <FS:MJR> [FIRE-36802] - Font - Line and Paragraph spacing
                 remaining_pixels = text_available_width;
                 line_height = 0;
             }
             // ...just consumed last segment..
             else if (++segment_set_t::iterator(seg_iter) == mSegments.end())
             {
-                mLineInfoList.push_back(line_info(
-                                            line_start_index,
-                                            last_segment_char_on_line,
-                                            line_rect,
-                                            line_count));
-                cur_top -= ll_round((F32)line_height * mLineSpacingMult) + mLineSpacingPixels;
-                cur_top -= font_line_spacing_adjustment; // <FS:MJR> [FIRE-36802] - Font - Line and Paragraph spacing
+                if (!hide_line)
+                {
+                    mLineInfoList.push_back(line_info(
+                                                line_start_index,
+                                                last_segment_char_on_line,
+                                                line_rect,
+                                                line_count));
+                    cur_top -= ll_round((F32)line_height * mLineSpacingMult) + mLineSpacingPixels;
+                    cur_top -= font_line_spacing_adjustment; // <FS:MJR> [FIRE-36802] - Font - Line and Paragraph spacing
+                }
                 break;
             }
             // ...or finished a segment and there are segments remaining on this line
@@ -2128,14 +2136,17 @@ void LLTextBase::reflow()
                 // subtract pixels used and increment segment
                 if (force_newline)
                 {
-                    mLineInfoList.push_back(line_info(
-                                                line_start_index,
-                                                last_segment_char_on_line,
-                                                line_rect,
-                                                line_count));
+                    if (!hide_line)
+                    {
+                        mLineInfoList.push_back(line_info(
+                                                    line_start_index,
+                                                    last_segment_char_on_line,
+                                                    line_rect,
+                                                    line_count));
+                        cur_top -= ll_round((F32)line_height * mLineSpacingMult) + mLineSpacingPixels;
+                        cur_top -= font_line_spacing_adjustment; // <FS:MJR> [FIRE-36802] - Font - Line and Paragraph spacing
+                    }
                     line_start_index = segment->getStart() + seg_offset;
-                    cur_top -= ll_round((F32)line_height * mLineSpacingMult) + mLineSpacingPixels;
-                    cur_top -= font_line_spacing_adjustment; // <FS:MJR> [FIRE-36802] - Font - Line and Paragraph spacing
                     line_height = 0;
                     remaining_pixels = text_available_width;
                 }
@@ -2274,7 +2285,11 @@ S32 LLTextBase::getLineOffsetFromDocIndex( S32 startpos, bool include_wordwrap) 
     else
     {
         line_list_t::const_iterator iter = std::upper_bound(mLineInfoList.begin(), mLineInfoList.end(), startpos, line_end_compare());
-        return startpos - iter->mDocIndexStart;
+        if (iter == mLineInfoList.end())
+        {
+            return llmax(0, startpos - mLineInfoList.back().mDocIndexStart);
+        }
+        return llmax(0, startpos - iter->mDocIndexStart);
     }
 }
 
@@ -3659,6 +3674,7 @@ void LLTextBase::updateRects()
         }
 
         mTextBoundingRect.mTop += mVPad;
+        mTextBoundingRect.mBottom -= getExtraBottomPadding();
 
         S32 delta_pos = 0;
 
