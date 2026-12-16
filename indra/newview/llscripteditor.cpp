@@ -309,7 +309,9 @@ void LLScriptEditor::draw()
     }
 
     LLTextBase::draw();
+    drawCurrentLineHighlight();
     drawIndentGuides();
+    drawBracketAndOccurrenceHighlights();
     drawFoldPlaceholders();
     drawLineNumbers();
     if (mShowMinimap)
@@ -1211,6 +1213,241 @@ void LLScriptEditor::drawFoldPlaceholders()
                           S32_MAX,
                           pill.getWidth());
     }
+}
+
+void LLScriptEditor::drawCurrentLineHighlight()
+{
+    if (!hasFocus() || hasSelection() || mHasBoxSelection || mLineInfoList.empty())
+    {
+        return;
+    }
+
+    const S32 line_idx = getLineNumFromDocIndex(mCursorPos, true);
+    if (line_idx < 0 || line_idx >= (S32)mLineInfoList.size())
+    {
+        return;
+    }
+
+    LLRect clip_rect = mVisibleTextRect;
+    if (mShowMinimap)
+    {
+        clip_rect.mRight = llmin(clip_rect.mRight, getMinimapRect().mLeft);
+    }
+    if (clip_rect.getWidth() <= 0 || clip_rect.getHeight() <= 0)
+    {
+        return;
+    }
+
+    const LLRect content_display_rect = getVisibleDocumentRect();
+    const S32 ty = mVisibleTextRect.mBottom - content_display_rect.mBottom;
+    const line_info& line = mLineInfoList[line_idx];
+    const S32 rect_top = line.mRect.mTop + ty;
+    const S32 rect_bottom = line.mRect.mBottom + ty;
+    if (rect_bottom > clip_rect.mTop || rect_top < clip_rect.mBottom)
+    {
+        return;
+    }
+
+    const F32 alpha = getCurrentTransparency();
+    LLGLSUIDefault gls_ui;
+    gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+    LLLocalClipRect clip(clip_rect);
+    gl_rect_2d(clip_rect.mLeft, rect_top, clip_rect.mRight, rect_bottom, LLColor4(1.f, 1.f, 1.f, 0.045f * alpha));
+}
+
+void LLScriptEditor::drawBracketAndOccurrenceHighlights()
+{
+    if (mLineInfoList.empty() || !getFont())
+    {
+        return;
+    }
+
+    LLRect clip_rect = mVisibleTextRect;
+    if (mShowMinimap)
+    {
+        clip_rect.mRight = llmin(clip_rect.mRight, getMinimapRect().mLeft);
+    }
+    if (clip_rect.getWidth() <= 0 || clip_rect.getHeight() <= 0)
+    {
+        return;
+    }
+
+    const LLWString& text = getWText();
+    const S32 text_len = (S32)text.size();
+    const LLRect content_display_rect = getVisibleDocumentRect();
+    const S32 tx = mVisibleTextRect.mLeft - content_display_rect.mLeft;
+    const S32 ty = mVisibleTextRect.mBottom - content_display_rect.mBottom;
+    const F32 alpha = getCurrentTransparency();
+    const LLFontGL* font = getFont();
+    const F32 space_w = llmax(1.f, font->getWidthF32(" "));
+
+    // 1. Matching bracket highlight when cursor touches (, ), {, }, [, or ]
+    if (hasFocus() && !hasSelection() && !mHasBoxSelection)
+    {
+        auto is_bracket = [](llwchar ch) -> bool
+        {
+            return ch == L'(' || ch == L')' || ch == L'{' || ch == L'}' || ch == L'[' || ch == L']';
+        };
+        S32 b_pos = -1;
+        if (mCursorPos < text_len && is_bracket(text[mCursorPos]))
+        {
+            b_pos = mCursorPos;
+        }
+        else if (mCursorPos > 0 && mCursorPos <= text_len && is_bracket(text[mCursorPos - 1]))
+        {
+            b_pos = mCursorPos - 1;
+        }
+
+        if (b_pos >= 0)
+        {
+            const llwchar open_or_close = text[b_pos];
+            const bool search_forward = (open_or_close == L'(' || open_or_close == L'{' || open_or_close == L'[');
+            const llwchar target = (open_or_close == L'(') ? L')' :
+                                   (open_or_close == L')') ? L'(' :
+                                   (open_or_close == L'{') ? L'}' :
+                                   (open_or_close == L'}') ? L'{' :
+                                   (open_or_close == L'[') ? L']' : L'[';
+            S32 match_pos = -1;
+            S32 depth = 0;
+            if (search_forward)
+            {
+                for (S32 p = b_pos + 1; p < text_len; ++p)
+                {
+                    if (text[p] == open_or_close) ++depth;
+                    else if (text[p] == target)
+                    {
+                        if (depth == 0) { match_pos = p; break; }
+                        --depth;
+                    }
+                }
+            }
+            else
+            {
+                for (S32 p = b_pos - 1; p >= 0; --p)
+                {
+                    if (text[p] == open_or_close) ++depth;
+                    else if (text[p] == target)
+                    {
+                        if (depth == 0) { match_pos = p; break; }
+                        --depth;
+                    }
+                }
+            }
+
+            if (match_pos >= 0)
+            {
+                LLGLSUIDefault gls_ui;
+                gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+                LLLocalClipRect clip(clip_rect);
+                const LLColor4 fill_col(0.65f, 0.85f, 1.0f, 0.14f * alpha);
+                const LLColor4 border_col(0.75f, 0.90f, 1.0f, 0.55f * alpha);
+
+                S32 positions[2] = { b_pos, match_pos };
+                for (S32 pos : positions)
+                {
+                    const S32 line_idx = getLineNumFromDocIndex(pos, true);
+                    if (line_idx < 0 || line_idx >= (S32)mLineInfoList.size())
+                    {
+                        continue;
+                    }
+                    const line_info& line = mLineInfoList[line_idx];
+                    if (pos < line.mDocIndexStart || pos >= line.mDocIndexEnd)
+                    {
+                        continue;
+                    }
+                    const S32 rect_top = line.mRect.mTop + ty;
+                    const S32 rect_bottom = line.mRect.mBottom + ty;
+                    if (rect_bottom > clip_rect.mTop || rect_top < clip_rect.mBottom)
+                    {
+                        continue;
+                    }
+                    const S32 col = pos - line.mDocIndexStart;
+                    const S32 x_left = static_cast<S32>(llround(getXForLineCol(line_idx, col))) + tx;
+                    const S32 ch_w = llmax(4, static_cast<S32>(llround(font->getWidthF32(text.c_str(), pos, 1))));
+                    LLRect r(x_left, rect_top, x_left + ch_w, rect_bottom);
+                    gl_rect_2d(r, fill_col, true);
+                    gl_rect_2d(r, border_col, false);
+                }
+            }
+        }
+    }
+
+    // 2. Highlight other visible occurrences of the selected word
+    if (hasSelection() && !mHasBoxSelection)
+    {
+        const S32 sel_start = llclamp(llmin(mSelectionStart, mSelectionEnd), 0, text_len);
+        const S32 sel_end = llclamp(llmax(mSelectionStart, mSelectionEnd), 0, text_len);
+        const S32 sel_len = sel_end - sel_start;
+        if (sel_len >= 2 && sel_len <= 128)
+        {
+            bool valid_word = true;
+            for (S32 p = sel_start; p < sel_end; ++p)
+            {
+                if (!LLWStringUtil::isPartOfWord(text[p]))
+                {
+                    valid_word = false;
+                    break;
+                }
+            }
+            const bool whole_word_left = (sel_start == 0) || !LLWStringUtil::isPartOfWord(text[sel_start - 1]);
+            const bool whole_word_right = (sel_end >= text_len) || !LLWStringUtil::isPartOfWord(text[sel_end]);
+
+            if (valid_word && whole_word_left && whole_word_right)
+            {
+                const LLWString word = text.substr(sel_start, sel_len);
+                LLGLSUIDefault gls_ui;
+                gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+                LLLocalClipRect clip(clip_rect);
+                const LLColor4 occ_fill(0.85f, 0.85f, 0.85f, 0.16f * alpha);
+                const LLColor4 occ_border(0.85f, 0.85f, 0.85f, 0.40f * alpha);
+
+                for (S32 i = 0; i < (S32)mLineInfoList.size(); ++i)
+                {
+                    const line_info& line = mLineInfoList[i];
+                    const S32 rect_top = line.mRect.mTop + ty;
+                    const S32 rect_bottom = line.mRect.mBottom + ty;
+                    if (rect_bottom > clip_rect.mTop)
+                    {
+                        continue;
+                    }
+                    if (rect_top < clip_rect.mBottom)
+                    {
+                        break;
+                    }
+
+                    const S32 line_start = llclamp(line.mDocIndexStart, 0, text_len);
+                    const S32 line_end = llclamp(line.mDocIndexEnd, line_start, text_len);
+                    for (S32 p = line_start; p + sel_len <= line_end; ++p)
+                    {
+                        if (p == sel_start)
+                        {
+                            continue;
+                        }
+                        if (text.compare(p, sel_len, word) == 0)
+                        {
+                            const bool left_ok = (p == 0) || !LLWStringUtil::isPartOfWord(text[p - 1]);
+                            const bool right_ok = (p + sel_len >= text_len) || !LLWStringUtil::isPartOfWord(text[p + sel_len]);
+                            if (left_ok && right_ok)
+                            {
+                                const S32 col_l = p - line_start;
+                                const S32 col_r = col_l + sel_len;
+                                const S32 x_left = static_cast<S32>(llround(getXForLineCol(i, col_l))) + tx;
+                                const S32 x_right = static_cast<S32>(llround(getXForLineCol(i, col_r))) + tx;
+                                if (x_right > x_left)
+                                {
+                                    LLRect r(x_left, rect_top, x_right, rect_bottom);
+                                    gl_rect_2d(r, occ_fill, true);
+                                    gl_rect_2d(r, occ_border, false);
+                                }
+                                p += sel_len - 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (void)space_w;
 }
 
 void LLScriptEditor::drawIndentGuides()

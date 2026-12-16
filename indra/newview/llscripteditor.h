@@ -111,6 +111,8 @@ private:
     };
 
     void    drawLineNumbers();
+    void    drawCurrentLineHighlight();
+    void    drawBracketAndOccurrenceHighlights();
     void    drawIndentGuides();
     void    drawFoldPlaceholders();
     void    drawMinimap();
