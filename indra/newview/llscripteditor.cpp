@@ -1429,6 +1429,80 @@ void LLScriptEditor::drawParameterHint()
         return;
     }
 
+    // Scan forward from '(' to cursor to accurately count top-level commas,
+    // ignoring commas inside strings, (...), [...], and vector/rotation <...> literals.
+    active_param = 0;
+    paren_depth = 0;
+    S32 bracket_depth = 0;
+    S32 angle_depth = 0;
+    in_string = false;
+    llwchar prev_non_ws = L'(';
+    for (S32 p = open_paren_pos + 1; p < cursor; ++p)
+    {
+        const llwchar ch = text[p];
+        if (in_string)
+        {
+            if (ch == L'\\')
+            {
+                ++p;
+            }
+            else if (ch == L'"')
+            {
+                in_string = false;
+                prev_non_ws = L'"';
+            }
+            continue;
+        }
+        if (ch == L'"')
+        {
+            in_string = true;
+            continue;
+        }
+        if (ch == L'(')
+        {
+            ++paren_depth;
+        }
+        else if (ch == L')')
+        {
+            if (paren_depth > 0) --paren_depth;
+        }
+        else if (ch == L'[')
+        {
+            ++bracket_depth;
+        }
+        else if (ch == L']')
+        {
+            if (bracket_depth > 0) --bracket_depth;
+        }
+        else if (ch == L'<')
+        {
+            const bool starts_vector = (prev_non_ws == L'(' || prev_non_ws == L',' || prev_non_ws == L'=' ||
+                                        prev_non_ws == L'[' || prev_non_ws == L'+' || prev_non_ws == L'-' ||
+                                        prev_non_ws == L'*' || prev_non_ws == L'/' || prev_non_ws == L'!' ||
+                                        prev_non_ws == L'<' || prev_non_ws == L':' || prev_non_ws == L'?');
+            if (starts_vector)
+            {
+                ++angle_depth;
+            }
+        }
+        else if (ch == L'>')
+        {
+            if (angle_depth > 0)
+            {
+                --angle_depth;
+            }
+        }
+        else if (ch == L',' && paren_depth == 0 && bracket_depth == 0 && angle_depth == 0)
+        {
+            ++active_param;
+        }
+
+        if (ch != L' ' && ch != L'\t' && ch != L'\n' && ch != L'\r')
+        {
+            prev_non_ws = ch;
+        }
+    }
+
     S32 name_end = open_paren_pos;
     while (name_end > 0 && (text[name_end - 1] == L' ' || text[name_end - 1] == L'\t'))
     {
