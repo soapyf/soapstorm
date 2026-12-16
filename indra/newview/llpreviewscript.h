@@ -160,6 +160,8 @@ public:
     static void     onBtnLoadFromFile(void*);
     static void     onBtnSaveToFile(void*);
     static void     onBtnPrefs(void*);  // <FS:CR> Advanced Script Editor
+    void            onThemeComboCommit();
+    void            refreshThemeCombo();
 
     static void     loadScriptFromFile(const std::vector<std::string>& filenames, void* data);
     static void     saveScriptToFile(const std::vector<std::string>& filenames, void* data);
@@ -258,6 +260,7 @@ private:
     LLTextBox*      mLineCol = nullptr;
     LLButton*       mSaveBtn = nullptr;
     LLComboBox*     mCompileTarget = nullptr;
+    LLComboBox*     mThemeCombo = nullptr;
 
 // <FS:CR> Advanced Script Editor
     LLButton*       mSaveBtn2;  //  // <FS:Zi> support extra save button

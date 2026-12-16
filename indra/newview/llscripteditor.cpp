@@ -39,6 +39,12 @@
 #include "llscrollcontainer.h"
 #include "llscrollbar.h"
 #include "llwindow.h"
+#include "lldir.h"
+#include "lldiriterator.h"
+#include "llfloaterreg.h"
+#include "llfloaterscriptedprefs.h"
+#include "llsdserialize.h"
+#include "llfile.h"
 
 namespace
 {
@@ -278,6 +284,9 @@ LLScriptEditor::LLScriptEditor(const Params& p)
     {
         updateRects();
     }
+
+    LLScriptThemeMgr::instance().ensureLoaded();
+    refreshThemeColors();
 }
 
 LLScriptEditor::~LLScriptEditor()
@@ -3824,4 +3833,298 @@ void LLScriptEditor::replaceBoxSelection(const LLWString& insert_str, bool is_ba
     }
     mHasBoxSelection = true;
     mCursorBlinkTimer.reset();
+}
+
+namespace
+{
+    const char* const SCRIPT_THEME_COLOR_KEYS[] = {
+        "ScriptBackground",
+        "ScriptText",
+        "ScriptCursorColor",
+        "ScriptSelectedColor",
+        "SyntaxLslComment",
+        "SyntaxLslStringLiteral",
+        "SyntaxLslFunction",
+        "SyntaxLslEvent",
+        "SyntaxLslControlFlow",
+        "SyntaxLslDataType",
+        "SyntaxLslConstant",
+        "SyntaxLslIntegerConstant",
+        "SyntaxLslFloatConstant",
+        "SyntaxLslStringConstant",
+        "SyntaxLslCompoundConstant",
+        "SyntaxLslSection",
+        "SyntaxLslPreprocessor",
+        "SyntaxLslDeprecated",
+        "SyntaxLslGodMode"
+    };
+
+    LLColor4 hexToColor4(U32 rgb)
+    {
+        return LLColor4(((rgb >> 16) & 0xFF) / 255.f,
+                        ((rgb >> 8) & 0xFF) / 255.f,
+                        (rgb & 0xFF) / 255.f,
+                        1.f);
+    }
+}
+
+void LLScriptEditor::refreshThemeColors()
+{
+    mDefaultColor = LLUIColorTable::instance().getColor("ScriptText");
+    mFgColor = mDefaultColor;
+    mWriteableBgColor = LLUIColorTable::instance().getColor("ScriptBackground");
+    mReadOnlyBgColor = mWriteableBgColor;
+    mCursorColor = LLUIColorTable::instance().getColor("ScriptCursorColor");
+}
+
+LLScriptThemeMgr& LLScriptThemeMgr::instance()
+{
+    static LLScriptThemeMgr sInstance;
+    return sInstance;
+}
+
+std::string LLScriptThemeMgr::getThemesDir() const
+{
+    return gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, "script_themes");
+}
+
+std::string LLScriptThemeMgr::sanitizeFileName(const std::string& name)
+{
+    std::string out;
+    out.reserve(name.size());
+    for (char c : name)
+    {
+        if (std::isalnum((unsigned char)c) || c == ' ' || c == '-' || c == '_')
+        {
+            out.push_back(c);
+        }
+        else
+        {
+            out.push_back('_');
+        }
+    }
+    LLStringUtil::trim(out);
+    if (out.empty())
+    {
+        out = "CustomTheme";
+    }
+    return out;
+}
+
+void LLScriptThemeMgr::registerBuiltInThemes()
+{
+    // Capture current skin colors as "Default" before any override
+    ColorMap default_map;
+    for (const char* key : SCRIPT_THEME_COLOR_KEYS)
+    {
+        default_map[key] = LLUIColorTable::instance().getColor(key).get();
+    }
+    mThemes["Default"] = std::move(default_map);
+    mBuiltInNames.insert("Default");
+
+    ColorMap vscode_dark;
+    vscode_dark["ScriptBackground"]          = hexToColor4(0x1E1E1E);
+    vscode_dark["ScriptText"]                = hexToColor4(0xD4D4D4);
+    vscode_dark["ScriptCursorColor"]         = hexToColor4(0xAEAFAD);
+    vscode_dark["ScriptSelectedColor"]       = hexToColor4(0x264F78);
+    vscode_dark["SyntaxLslComment"]          = hexToColor4(0x6A9955);
+    vscode_dark["SyntaxLslStringLiteral"]    = hexToColor4(0xCE9178);
+    vscode_dark["SyntaxLslFunction"]         = hexToColor4(0xDCDCAA);
+    vscode_dark["SyntaxLslEvent"]            = hexToColor4(0xC586C0);
+    vscode_dark["SyntaxLslControlFlow"]      = hexToColor4(0xC586C0);
+    vscode_dark["SyntaxLslDataType"]         = hexToColor4(0x569CD6);
+    vscode_dark["SyntaxLslConstant"]         = hexToColor4(0x4FC1FF);
+    vscode_dark["SyntaxLslIntegerConstant"]  = hexToColor4(0xB5CEA8);
+    vscode_dark["SyntaxLslFloatConstant"]    = hexToColor4(0xB5CEA8);
+    vscode_dark["SyntaxLslStringConstant"]   = hexToColor4(0xCE9178);
+    vscode_dark["SyntaxLslCompoundConstant"] = hexToColor4(0x4FC1FF);
+    vscode_dark["SyntaxLslSection"]          = hexToColor4(0x569CD6);
+    vscode_dark["SyntaxLslPreprocessor"]     = hexToColor4(0xC586C0);
+    vscode_dark["SyntaxLslDeprecated"]       = hexToColor4(0xF44747);
+    vscode_dark["SyntaxLslGodMode"]          = hexToColor4(0x4EC9B0);
+    mThemes["VS Code Dark+"] = std::move(vscode_dark);
+    mBuiltInNames.insert("VS Code Dark+");
+}
+
+void LLScriptThemeMgr::loadCustomThemes()
+{
+    const std::string dir = getThemesDir();
+    if (!gDirUtilp->fileExists(dir))
+    {
+        return;
+    }
+
+    LLDirIterator iter(dir, "*.xml");
+    std::string filename;
+    while (iter.next(filename))
+    {
+        const std::string full_path = gDirUtilp->add(dir, filename);
+        llifstream file(full_path.c_str());
+        if (!file.is_open())
+        {
+            continue;
+        }
+        LLSD data;
+        LLSDSerialize::fromXML(data, file);
+        file.close();
+        if (!data.isMap() || !data.has("name") || !data["colors"].isMap())
+        {
+            continue;
+        }
+        const std::string theme_name = data["name"].asString();
+        if (theme_name.empty() || isBuiltInTheme(theme_name))
+        {
+            continue;
+        }
+
+        ColorMap cmap = mThemes["Default"];
+        const LLSD& colors_sd = data["colors"];
+        for (const char* key : SCRIPT_THEME_COLOR_KEYS)
+        {
+            if (colors_sd.has(key) && colors_sd[key].isArray())
+            {
+                cmap[key] = LLColor4(colors_sd[key]);
+            }
+        }
+        mThemes[theme_name] = std::move(cmap);
+    }
+}
+
+void LLScriptThemeMgr::ensureLoaded()
+{
+    if (mLoaded)
+    {
+        return;
+    }
+    mLoaded = true;
+    registerBuiltInThemes();
+    loadCustomThemes();
+
+    const std::string saved_theme = gSavedSettings.getString("ScriptEditorTheme");
+    if (!saved_theme.empty() && saved_theme != "Default" && mThemes.count(saved_theme))
+    {
+        const ColorMap& cmap = mThemes[saved_theme];
+        for (const auto& kv : cmap)
+        {
+            LLUIColorTable::instance().setColor(kv.first, kv.second);
+        }
+    }
+}
+
+std::vector<std::string> LLScriptThemeMgr::getThemeNames()
+{
+    ensureLoaded();
+    std::vector<std::string> names;
+    names.push_back("Default");
+    names.push_back("VS Code Dark+");
+    for (const auto& kv : mThemes)
+    {
+        if (!isBuiltInTheme(kv.first))
+        {
+            names.push_back(kv.first);
+        }
+    }
+    return names;
+}
+
+std::string LLScriptThemeMgr::getActiveThemeName() const
+{
+    const std::string active = gSavedSettings.getString("ScriptEditorTheme");
+    return mThemes.count(active) ? active : "Default";
+}
+
+bool LLScriptThemeMgr::isBuiltInTheme(const std::string& name) const
+{
+    return mBuiltInNames.count(name) > 0;
+}
+
+bool LLScriptThemeMgr::applyTheme(const std::string& name)
+{
+    ensureLoaded();
+    auto it = mThemes.find(name);
+    if (it == mThemes.end())
+    {
+        return false;
+    }
+
+    for (const auto& kv : it->second)
+    {
+        LLUIColorTable::instance().setColor(kv.first, kv.second);
+    }
+    gSavedSettings.setString("ScriptEditorTheme", name);
+
+    LLFloaterReg::const_instance_list_t floaters = LLFloaterReg::getFloaterList("preview_script");
+    for (LLFloater* floater : floaters)
+    {
+        if (LLScriptEdContainer* cont = dynamic_cast<LLScriptEdContainer*>(floater))
+        {
+            cont->updateStyle();
+        }
+    }
+    return true;
+}
+
+bool LLScriptThemeMgr::saveCustomTheme(const std::string& name)
+{
+    ensureLoaded();
+    std::string clean_name = name;
+    LLStringUtil::trim(clean_name);
+    if (clean_name.empty() || isBuiltInTheme(clean_name))
+    {
+        return false;
+    }
+
+    const std::string dir = getThemesDir();
+    LLFile::mkdir(dir);
+
+    ColorMap cmap;
+    LLSD data = LLSD::emptyMap();
+    data["name"] = clean_name;
+    LLSD colors_sd = LLSD::emptyMap();
+    for (const char* key : SCRIPT_THEME_COLOR_KEYS)
+    {
+        const LLColor4 col = LLUIColorTable::instance().getColor(key).get();
+        cmap[key] = col;
+        colors_sd[key] = col.getValue();
+    }
+    data["colors"] = colors_sd;
+
+    const std::string path = gDirUtilp->add(dir, sanitizeFileName(clean_name) + ".xml");
+    llofstream file(path.c_str());
+    if (!file.is_open())
+    {
+        return false;
+    }
+    LLSDSerialize::toPrettyXML(data, file);
+    file.close();
+
+    mThemes[clean_name] = std::move(cmap);
+    return applyTheme(clean_name);
+}
+
+bool LLScriptThemeMgr::deleteCustomTheme(const std::string& name)
+{
+    ensureLoaded();
+    if (isBuiltInTheme(name) || !mThemes.count(name))
+    {
+        return false;
+    }
+
+    const std::string path = gDirUtilp->add(getThemesDir(), sanitizeFileName(name) + ".xml");
+    if (gDirUtilp->fileExists(path))
+    {
+        LLFile::remove(path);
+    }
+    mThemes.erase(name);
+
+    const std::string active = getActiveThemeName();
+    if (active == name)
+    {
+        applyTheme("Default");
+    }
+    else
+    {
+        applyTheme(active);
+    }
+    return true;
 }

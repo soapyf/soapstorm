@@ -311,6 +311,14 @@
              name="prefs_btn"
              left_pad="14"
              width="18" />
+            <combo_box
+             follows="left|top"
+             height="18"
+             layout="topleft"
+             left_pad="10"
+             name="theme_combo"
+             tool_tip="Script Editor Color Theme (open Preferences to create/save custom themes)"
+             width="128" />
             
             <loading_indicator
              top="2"

@@ -85,6 +85,7 @@ public:
 
     void    setCompileErrors(const std::vector<CompileError>& errors);
     void    clearCompileErrors();
+    void    refreshThemeColors();
     void    applySyntaxSegments(const LLWString& text, const LLKeywords::segment_ops_t& ops);
 
     // <FS:Ansariel> FIRE-20818: User-selectable font and size for script editor
@@ -224,6 +225,33 @@ private:
     U32         mPendingApplyKeywordsGeneration;
     bool        mPendingApplyDisableHighlight;
     LLKeywords* mPendingApplyKeywords;
+};
+
+class LLScriptThemeMgr
+{
+public:
+    static LLScriptThemeMgr& instance();
+
+    void ensureLoaded();
+    std::vector<std::string> getThemeNames();
+    std::string getActiveThemeName() const;
+    bool isBuiltInTheme(const std::string& name) const;
+    bool applyTheme(const std::string& name);
+    bool saveCustomTheme(const std::string& name);
+    bool deleteCustomTheme(const std::string& name);
+
+private:
+    LLScriptThemeMgr() = default;
+    using ColorMap = std::map<std::string, LLColor4>;
+
+    void registerBuiltInThemes();
+    void loadCustomThemes();
+    std::string getThemesDir() const;
+    static std::string sanitizeFileName(const std::string& name);
+
+    bool mLoaded = false;
+    std::map<std::string, ColorMap> mThemes;
+    std::set<std::string> mBuiltInNames;
 };
 
 #endif // LL_SCRIPTEDITOR_H

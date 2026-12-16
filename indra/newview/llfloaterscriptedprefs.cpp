@@ -35,6 +35,7 @@
 
 #include "llfloaterreg.h"
 #include "llpreviewscript.h"
+#include "lllineeditor.h"
 
 LLFloaterScriptEdPrefs::LLFloaterScriptEdPrefs(const LLSD& key)
 :   LLFloater(key)
@@ -57,6 +58,14 @@ bool LLFloaterScriptEdPrefs::postBuild()
 
     // <FS:Ansariel> Port old FS script prefs
     getChild<LLButton>("close_btn")->setClickedCallback(boost::bind(&LLFloaterScriptEdPrefs::closeFloater, this, false));
+    getChild<LLButton>("save_custom_theme_btn")->setClickedCallback(boost::bind(&LLFloaterScriptEdPrefs::onSaveCustomTheme, this));
+    getChild<LLButton>("delete_custom_theme_btn")->setClickedCallback(boost::bind(&LLFloaterScriptEdPrefs::onDeleteCustomTheme, this));
+
+    const std::string active = LLScriptThemeMgr::instance().getActiveThemeName();
+    if (!LLScriptThemeMgr::instance().isBuiltInTheme(active))
+    {
+        getChild<LLLineEditor>("custom_theme_name")->setText(active);
+    }
 
     return true;
 }
@@ -83,6 +92,48 @@ void LLFloaterScriptEdPrefs::getUIColor(LLUICtrl* ctrl, const LLSD& param)
 {
     LLColorSwatchCtrl* color_swatch = dynamic_cast<LLColorSwatchCtrl*>(ctrl);
     color_swatch->setOriginal(LLUIColorTable::instance().getColor(param.asString()));
+}
+
+void LLFloaterScriptEdPrefs::refreshPreviewTheme()
+{
+    if (mEditor)
+    {
+        mEditor->refreshThemeColors();
+        mEditor->initKeywords(mEditor->getIsLuauLanguage());
+        mEditor->loadKeywords();
+    }
+}
+
+void LLFloaterScriptEdPrefs::onSaveCustomTheme()
+{
+    LLLineEditor* name_edit = findChild<LLLineEditor>("custom_theme_name");
+    if (!name_edit)
+    {
+        return;
+    }
+    const std::string theme_name = name_edit->getText();
+    if (LLScriptThemeMgr::instance().saveCustomTheme(theme_name))
+    {
+        refreshPreviewTheme();
+    }
+}
+
+void LLFloaterScriptEdPrefs::onDeleteCustomTheme()
+{
+    LLLineEditor* name_edit = findChild<LLLineEditor>("custom_theme_name");
+    std::string theme_name = name_edit ? name_edit->getText() : "";
+    if (theme_name.empty())
+    {
+        theme_name = LLScriptThemeMgr::instance().getActiveThemeName();
+    }
+    if (LLScriptThemeMgr::instance().deleteCustomTheme(theme_name))
+    {
+        if (name_edit)
+        {
+            name_edit->clear();
+        }
+        refreshPreviewTheme();
+    }
 }
 
 // <FS:Ansariel> Port old FS script prefs

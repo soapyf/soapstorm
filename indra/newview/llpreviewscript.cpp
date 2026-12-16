@@ -669,6 +669,12 @@ bool LLScriptEdCore::postBuild()
     //mSaveBtn = getChild<LLButton>("Save_btn");
     //mSaveBtn->setCommitCallback(boost::bind(&LLScriptEdCore::doSave, this, false));
     childSetAction("prefs_btn", boost::bind(&LLScriptEdCore::onBtnPrefs, this));
+    mThemeCombo = findChild<LLComboBox>("theme_combo");
+    if (mThemeCombo)
+    {
+        refreshThemeCombo();
+        mThemeCombo->setCommitCallback(boost::bind(&LLScriptEdCore::onThemeComboCommit, this));
+    }
 // </FS:CR>
     childSetAction("Edit_btn", boost::bind(&LLScriptEdCore::openInExternalEditor, this));
     childSetAction("edit_btn_2", boost::bind(&LLScriptEdCore::openInExternalEditor, this)); // <FS:Zi> support extra edit button
@@ -2597,12 +2603,51 @@ void LLScriptEdContainer::sendCompileResults(LLSD& params)
 }
 
 // <FS:Ansariel> FIRE-16740: Color syntax highlighting changes don't immediately appear in script window
+void LLScriptEdCore::refreshThemeCombo()
+{
+    if (!mThemeCombo)
+    {
+        return;
+    }
+    mThemeCombo->removeall();
+    const std::vector<std::string> names = LLScriptThemeMgr::instance().getThemeNames();
+    for (const std::string& name : names)
+    {
+        mThemeCombo->add(name, LLSD(name));
+    }
+    mThemeCombo->setSimple(LLScriptThemeMgr::instance().getActiveThemeName());
+}
+
+void LLScriptEdCore::onThemeComboCommit()
+{
+    if (!mThemeCombo)
+    {
+        return;
+    }
+    const std::string selected = mThemeCombo->getSelectedValue().asString();
+    if (!selected.empty())
+    {
+        LLScriptThemeMgr::instance().applyTheme(selected);
+    }
+}
+
 void LLScriptEdContainer::updateStyle()
 {
     if (mScriptEd && mScriptEd->mEditor)
     {
+        mScriptEd->mEditor->refreshThemeColors();
         mScriptEd->mEditor->initKeywords(mScriptEd->mEditor->getIsLuauLanguage());
         mScriptEd->mEditor->loadKeywords();
+    }
+    if (mScriptEd && mScriptEd->mPostEditor)
+    {
+        mScriptEd->mPostEditor->refreshThemeColors();
+        mScriptEd->mPostEditor->initKeywords(mScriptEd->mPostEditor->getIsLuauLanguage());
+        mScriptEd->mPostEditor->loadKeywords();
+    }
+    if (mScriptEd)
+    {
+        mScriptEd->refreshThemeCombo();
     }
 }
 // </FS:Ansariel>
