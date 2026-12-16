@@ -234,7 +234,11 @@ void LLSyntaxDefCache::fetchKeywordsFileCoro(std::string url, LLUUID syntax_id)
                                   << "s (attempt " << (attempt + 1) << "/" << MAX_SYNTAX_FETCH_RETRIES << ")." << LL_ENDL;
             llcoro::suspendUntilTimeout(delay);
 
-            if (!LLSyntaxDefCache::instanceExists() || LLApp::isExiting() || syntax_id != mSyntaxId || mCapabilityURL.empty())
+            if (!LLSyntaxDefCache::instanceExists() || LLApp::isExiting())
+            {
+                return;
+            }
+            if (syntax_id != mSyntaxId || mCapabilityURL.empty())
             {
                 mInflightFetches.erase(syntax_id);
                 return;
@@ -333,7 +337,11 @@ void LLSyntaxDefCache::fetchKeywordsDefsCoro(std::string url, LLUUID syntax_id)
                                   << "s (attempt " << (attempt + 1) << "/" << MAX_SYNTAX_FETCH_RETRIES << ")." << LL_ENDL;
             llcoro::suspendUntilTimeout(delay);
 
-            if (!LLSyntaxDefCache::instanceExists() || LLApp::isExiting() || syntax_id != mSyntaxId || mCapabilityURL.empty())
+            if (!LLSyntaxDefCache::instanceExists() || LLApp::isExiting())
+            {
+                return;
+            }
+            if (syntax_id != mSyntaxId || mCapabilityURL.empty())
             {
                 inflightDefsFetches.erase(syntax_id);
                 return;

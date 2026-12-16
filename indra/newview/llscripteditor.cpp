@@ -2136,27 +2136,77 @@ void LLScriptEditor::drawBracketAndOccurrenceHighlights()
                                    (open_or_close == L'[') ? L']' : L'[';
             S32 match_pos = -1;
             S32 depth = 0;
-            if (search_forward)
+            // Skip brackets inside strings or comments using a lightweight forward mask up to max needed range
+            auto is_in_protected = [&](S32 idx) -> bool
             {
-                for (S32 p = b_pos + 1; p < text_len; ++p)
+                bool ins = false, inlc = false, inbc = false;
+                for (S32 k = 0; k < idx; ++k)
                 {
-                    if (text[p] == open_or_close) ++depth;
-                    else if (text[p] == target)
+                    const llwchar ch = text[k];
+                    if (ch == L'\n') { inlc = false; continue; }
+                    if (inlc) continue;
+                    if (inbc) { if (ch == L'*' && k + 1 < idx && text[k + 1] == L'/') { inbc = false; ++k; } continue; }
+                    if (ins) { if (ch == L'\\') { ++k; } else if (ch == L'"') { ins = false; } continue; }
+                    if (ch == L'"') ins = true;
+                    else if (ch == L'/' && k + 1 < text_len && text[k + 1] == L'/') { inlc = true; ++k; }
+                    else if (ch == L'/' && k + 1 < text_len && text[k + 1] == L'*') { inbc = true; ++k; }
+                }
+                return ins || inlc || inbc;
+            };
+
+            if (!is_in_protected(b_pos))
+            {
+                if (search_forward)
+                {
+                    bool ins = false, inlc = false, inbc = false;
+                    for (S32 p = b_pos + 1; p < text_len; ++p)
                     {
-                        if (depth == 0) { match_pos = p; break; }
-                        --depth;
+                        const llwchar ch = text[p];
+                        if (ch == L'\n') { inlc = false; continue; }
+                        if (inlc) continue;
+                        if (inbc) { if (ch == L'*' && p + 1 < text_len && text[p + 1] == L'/') { inbc = false; ++p; } continue; }
+                        if (ins) { if (ch == L'\\') { ++p; } else if (ch == L'"') { ins = false; } continue; }
+                        if (ch == L'"') { ins = true; continue; }
+                        if (ch == L'/' && p + 1 < text_len && text[p + 1] == L'/') { inlc = true; ++p; continue; }
+                        if (ch == L'/' && p + 1 < text_len && text[p + 1] == L'*') { inbc = true; ++p; continue; }
+
+                        if (ch == open_or_close) ++depth;
+                        else if (ch == target)
+                        {
+                            if (depth == 0) { match_pos = p; break; }
+                            --depth;
+                        }
                     }
                 }
-            }
-            else
-            {
-                for (S32 p = b_pos - 1; p >= 0; --p)
+                else
                 {
-                    if (text[p] == open_or_close) ++depth;
-                    else if (text[p] == target)
+                    // Scan forward from start to b_pos with a small stack so comments/strings and escapes are exact
+                    std::vector<S32> bstack;
+                    bool ins = false, inlc = false, inbc = false;
+                    for (S32 p = 0; p <= b_pos; ++p)
                     {
-                        if (depth == 0) { match_pos = p; break; }
-                        --depth;
+                        const llwchar ch = text[p];
+                        if (ch == L'\n') { inlc = false; continue; }
+                        if (inlc) continue;
+                        if (inbc) { if (ch == L'*' && p + 1 < text_len && text[p + 1] == L'/') { inbc = false; ++p; } continue; }
+                        if (ins) { if (ch == L'\\') { ++p; } else if (ch == L'"') { ins = false; } continue; }
+                        if (ch == L'"') { ins = true; continue; }
+                        if (ch == L'/' && p + 1 < text_len && text[p + 1] == L'/') { inlc = true; ++p; continue; }
+                        if (ch == L'/' && p + 1 < text_len && text[p + 1] == L'*') { inbc = true; ++p; continue; }
+
+                        if (ch == target)
+                        {
+                            bstack.push_back(p);
+                        }
+                        else if (ch == open_or_close && !bstack.empty())
+                        {
+                            if (p == b_pos)
+                            {
+                                match_pos = bstack.back();
+                                break;
+                            }
+                            bstack.pop_back();
+                        }
                     }
                 }
             }
@@ -2954,16 +3004,25 @@ void LLScriptEditor::drawMinimap()
         }
     }
 
-    // Compile error markers on minimap
+    // Compile error markers on minimap (map logical err.line to visible mLineInfoList index)
     if (!mCompileErrors.empty())
     {
         for (const CompileError& err : mCompileErrors)
         {
-            if (err.line < 0 || err.line >= num_lines)
+            S32 vis_idx = -1;
+            for (S32 i = 0; i < num_lines; ++i)
+            {
+                if (mLineInfoList[i].mLineNum == err.line)
+                {
+                    vis_idx = i;
+                    break;
+                }
+            }
+            if (vis_idx < 0)
             {
                 continue;
             }
-            const S32 y_top = minimap_rect.mTop - static_cast<S32>(llround((F32)err.line * line_height));
+            const S32 y_top = minimap_rect.mTop - static_cast<S32>(llround((F32)vis_idx * line_height));
             const S32 y_bot = llmax(minimap_rect.mBottom, y_top - 2);
             if (y_top > minimap_rect.mBottom && y_top <= minimap_rect.mTop)
             {
@@ -3115,7 +3174,10 @@ bool LLScriptEditor::handleHover(S32 x, S32 y, MASK mask)
     if (mDraggingMinimap)
     {
         scrollMinimapToY(y);
-        getWindow()->setCursor(UI_CURSOR_ARROW);
+        if (LLWindow* win = getWindow())
+        {
+            win->setCursor(UI_CURSOR_ARROW);
+        }
         return true;
     }
     if (mBoxSelecting)
@@ -3132,7 +3194,10 @@ bool LLScriptEditor::handleHover(S32 x, S32 y, MASK mask)
             mBoxEndCol = col;
             mCursorBlinkTimer.reset();
         }
-        getWindow()->setCursor(UI_CURSOR_IBEAM);
+        if (LLWindow* win = getWindow())
+        {
+            win->setCursor(UI_CURSOR_IBEAM);
+        }
         return true;
     }
     if (!mCompileErrors.empty() && !mLineInfoList.empty() && y >= mVisibleTextRect.mBottom && y <= mVisibleTextRect.mTop)
@@ -3180,12 +3245,18 @@ bool LLScriptEditor::handleHover(S32 x, S32 y, MASK mask)
     mHoveredFoldLine = getFoldLineAtPos(x, y);
     if (mHoveredFoldLine >= 0)
     {
-        getWindow()->setCursor(UI_CURSOR_HAND);
+        if (LLWindow* win = getWindow())
+        {
+            win->setCursor(UI_CURSOR_HAND);
+        }
         return true;
     }
     if (mShowMinimap && getMinimapRect().pointInRect(x, y))
     {
-        getWindow()->setCursor(UI_CURSOR_ARROW);
+        if (LLWindow* win = getWindow())
+        {
+            win->setCursor(UI_CURSOR_ARROW);
+        }
         return true;
     }
     return LLTextEditor::handleHover(x, y, mask);
