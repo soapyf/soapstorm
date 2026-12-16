@@ -1826,20 +1826,65 @@ void LLScriptEdCore::onErrorList(LLUICtrl*, void* user_data)
         //LL_INFOS() << "LLScriptEdCore::onErrorList() - " << row << ", "
         //<< column << LL_ENDL;
         row = (self->mEditor->getIsLuauLanguage() ? row - 1 : row);
-        // NaCl - LSL Preprocessor
-        if (gSavedSettings.getBOOL("_NACL_LSLPreprocessor") && self->mPostEditor && self->mPreprocTab && !self->mEditor->getIsLuauLanguage())
+        if (gSavedSettings.getBOOL("_NACL_LSLPreprocessor") && self->mPostEditor && !self->mEditor->getIsLuauLanguage())
         {
-            self->mPreprocTab->selectTabByName("Preprocessed");
-            self->getChild<LLPanel>("Preprocessed")->setFocus(true);
-            self->mPostEditor->setFocus(true);
-            self->mPostEditor->setCursor(row, column);
+            const LLWString& post_text = self->mPostEditor->getWText();
+            const LLWString& src_text = self->mEditor->getWText();
+            auto split_lines = [](const LLWString& t) -> std::vector<LLWString>
+            {
+                std::vector<LLWString> out;
+                size_t pos = 0;
+                while (pos <= t.size())
+                {
+                    size_t nl = t.find(L'\n', pos);
+                    if (nl == LLWString::npos) { out.push_back(t.substr(pos)); break; }
+                    out.push_back(t.substr(pos, nl - pos));
+                    pos = nl + 1;
+                }
+                return out;
+            };
+            auto trim_ws = [](const LLWString& s) -> LLWString
+            {
+                size_t a = 0;
+                while (a < s.size() && (s[a] == L' ' || s[a] == L'\t' || s[a] == L'\r')) ++a;
+                size_t b = s.size();
+                while (b > a && (s[b - 1] == L' ' || s[b - 1] == L'\t' || s[b - 1] == L'\r')) --b;
+                return s.substr(a, b - a);
+            };
+            const std::vector<LLWString> post_lines = split_lines(post_text);
+            const std::vector<LLWString> src_lines = split_lines(src_text);
+            S32 preproc_offset = 0;
+            static const LLWString sEndMarker = utf8str_to_wstring("//end_unprocessed_text");
+            for (S32 i = 0; i < (S32)post_lines.size(); ++i)
+            {
+                if (post_lines[i].find(sEndMarker) != LLWString::npos) { preproc_offset = i + 1; break; }
+            }
+            if (row >= 0 && row < (S32)post_lines.size() && !src_lines.empty())
+            {
+                const LLWString target_trimmed = trim_ws(post_lines[row]);
+                const S32 approx_line = llclamp(row - preproc_offset, 0, (S32)src_lines.size() - 1);
+                S32 best_line = approx_line;
+                if (!target_trimmed.empty())
+                {
+                    S32 best_dist = S32_MAX;
+                    for (S32 s = 0; s < (S32)src_lines.size(); ++s)
+                    {
+                        if (trim_ws(src_lines[s]) == target_trimmed)
+                        {
+                            const S32 dist = llabs(s - approx_line);
+                            if (dist < best_dist) { best_dist = dist; best_line = s; }
+                        }
+                    }
+                }
+                row = best_line;
+            }
         }
-        else
+        if (self->mPreprocTab)
         {
-            self->mEditor->setCursor(row, column);
-            self->mEditor->setFocus(true);
+            self->mPreprocTab->selectTabByName("Script");
         }
-        // NaCl End
+        self->mEditor->setCursor(row, column);
+        self->mEditor->setFocus(true);
     }
 }
 
@@ -1881,11 +1926,12 @@ void LLScriptEdCore::selectFirstError()
             continue;
         }
         const std::string msg = cell->getValue().asString();
-        if (msg.empty() || msg[0] != '(')
+        const size_t open_paren = msg.find('(');
+        if (open_paren == std::string::npos)
         {
             continue;
         }
-        std::string parsed = msg.substr(1);
+        std::string parsed = msg.substr(open_paren + 1);
         LLStringUtil::replaceChar(parsed, ',', ' ');
         LLStringUtil::replaceChar(parsed, ')', ' ');
         S32 row = 0;
