@@ -325,6 +325,7 @@ void LLScriptEditor::draw()
     {
         drawMinimap();
     }
+    drawParameterHint();
     drawAutocompletePopup();
 
     drawPreeditMarker();
@@ -1298,7 +1299,13 @@ void LLScriptEditor::updateAutocomplete()
         }
 
         const bool exact_prefix = (label.compare(0, prefix_len, prefix) == 0);
-        mAutocompleteItems.push_back({ label, tok->getToolTip(), tok->getColor().get(), t, exact_prefix });
+        LLWString first_line = tok->getToolTip();
+        const size_t nl = first_line.find(L'\n');
+        if (nl != LLWString::npos)
+        {
+            first_line = first_line.substr(0, nl);
+        }
+        mAutocompleteItems.push_back({ label, first_line, tok->getColor().get(), t, exact_prefix });
     }
 
     if (mAutocompleteItems.empty() ||
@@ -1359,6 +1366,210 @@ bool LLScriptEditor::acceptAutocomplete()
     LLTextEditor::insertText(completion);
     mAutoClosePos = -1;
     return true;
+}
+
+void LLScriptEditor::drawParameterHint()
+{
+    if (mAutocompleteOpen || !hasFocus() || mHasBoxSelection || mReadOnly || mLineInfoList.empty() || !getFont())
+    {
+        return;
+    }
+
+    const LLWString& text = getWText();
+    const S32 text_len = (S32)text.size();
+    const S32 cursor = llclamp(mCursorPos, 0, text_len);
+    if (cursor <= 0)
+    {
+        return;
+    }
+
+    // Scan backward to find enclosing '(' and count commas at depth 0
+    S32 paren_depth = 0;
+    S32 active_param = 0;
+    S32 open_paren_pos = -1;
+    bool in_string = false;
+    const S32 min_scan = llmax(0, cursor - 512);
+    for (S32 p = cursor - 1; p >= min_scan; --p)
+    {
+        const llwchar ch = text[p];
+        if (ch == L'"' && (p == 0 || text[p - 1] != L'\\'))
+        {
+            in_string = !in_string;
+            continue;
+        }
+        if (in_string)
+        {
+            continue;
+        }
+        if (ch == L'{' || ch == L'}' || ch == L';')
+        {
+            break;
+        }
+        if (ch == L')')
+        {
+            ++paren_depth;
+        }
+        else if (ch == L'(')
+        {
+            if (paren_depth == 0)
+            {
+                open_paren_pos = p;
+                break;
+            }
+            --paren_depth;
+        }
+        else if (ch == L',' && paren_depth == 0)
+        {
+            ++active_param;
+        }
+    }
+
+    if (open_paren_pos <= 0)
+    {
+        return;
+    }
+
+    S32 name_end = open_paren_pos;
+    while (name_end > 0 && (text[name_end - 1] == L' ' || text[name_end - 1] == L'\t'))
+    {
+        --name_end;
+    }
+    S32 name_start = name_end;
+    while (name_start > 0 && LLWStringUtil::isPartOfWord(text[name_start - 1]))
+    {
+        --name_start;
+    }
+    if (name_end <= name_start)
+    {
+        return;
+    }
+
+    const LLWString func_name = text.substr(name_start, name_end - name_start);
+    LLWString sig;
+    for (LLKeywords::keyword_iterator_t it = keywordsBegin(); it != keywordsEnd(); ++it)
+    {
+        const LLKeywordToken* tok = it->second;
+        if (tok &&
+            (tok->getType() == LLKeywordToken::TT_FUNCTION || tok->getType() == LLKeywordToken::TT_EVENT) &&
+            tok->getToken() == func_name)
+        {
+            sig = tok->getToolTip();
+            const size_t nl = sig.find(L'\n');
+            if (nl != LLWString::npos)
+            {
+                sig = sig.substr(0, nl);
+            }
+            break;
+        }
+    }
+
+    if (sig.empty())
+    {
+        return;
+    }
+
+    const S32 line_idx = getLineNumFromDocIndex(cursor, true);
+    if (line_idx < 0 || line_idx >= (S32)mLineInfoList.size())
+    {
+        return;
+    }
+
+    const LLFontGL* font = getFont();
+    const LLRect content_display_rect = getVisibleDocumentRect();
+    const S32 tx = mVisibleTextRect.mLeft - content_display_rect.mLeft;
+    const S32 ty = mVisibleTextRect.mBottom - content_display_rect.mBottom;
+    const line_info& line = mLineInfoList[line_idx];
+    const S32 col = llmax(0, open_paren_pos - line.mDocIndexStart);
+    const S32 anchor_x = static_cast<S32>(llround(getXForLineCol(line_idx, col))) + tx;
+    const S32 line_top = line.mRect.mTop + ty;
+    const S32 line_bottom = line.mRect.mBottom + ty;
+
+    const S32 sig_w = font->getWidth(sig.c_str(), 0, (S32)sig.size()) + 14;
+    const S32 sig_h = llmax(18, font->getLineHeight() + 6);
+    const LLRect& local_rect = getLocalRect();
+    const S32 max_right = mShowMinimap ? getMinimapRect().mLeft : local_rect.mRight;
+    const S32 left = llclamp(anchor_x - 4, mVisibleTextRect.mLeft, llmax(mVisibleTextRect.mLeft, max_right - sig_w - 4));
+
+    S32 bottom = line_top + 3;
+    S32 top = bottom + sig_h;
+    if (top > local_rect.mTop - 4)
+    {
+        top = line_bottom - 3;
+        bottom = top - sig_h;
+    }
+    const LLRect box(left, top, left + sig_w, bottom);
+
+    const F32 alpha = getCurrentTransparency();
+    LLGLSUIDefault gls_ui;
+    LLLocalClipRect clip(local_rect);
+    gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+
+    gl_rect_2d(box, LLColor4(0.145f, 0.145f, 0.150f, 0.96f * alpha), true);
+    gl_rect_2d(box, LLColor4(0.32f, 0.32f, 0.34f, 0.95f * alpha), false);
+
+    // Split signature around active parameter to highlight it
+    const size_t lp = sig.find(L'(');
+    const size_t rp = sig.rfind(L')');
+    const LLColor4 dim_col = LLColor4(0.75f, 0.78f, 0.82f, 0.95f * alpha);
+    const LLColor4 active_col = LLColor4(0.45f, 0.82f, 1.0f, 1.0f * alpha);
+
+    F32 cur_x = (F32)(box.mLeft + 7);
+    const F32 text_y = (F32)(box.mBottom + 3);
+
+    if (lp == LLWString::npos || rp == LLWString::npos || rp <= lp + 1)
+    {
+        font->render(sig, 0, cur_x, text_y, dim_col, LLFontGL::LEFT, LLFontGL::BOTTOM, LLFontGL::NORMAL, LLFontGL::NO_SHADOW);
+        return;
+    }
+
+    // Find byte offsets of active_param inside ( ... )
+    S32 param_idx = 0;
+    size_t p_start = lp + 1;
+    size_t p_end = rp;
+    bool found_param = (active_param == 0);
+    for (size_t i = lp + 1; i < rp; ++i)
+    {
+        if (sig[i] == L',')
+        {
+            if (param_idx == active_param)
+            {
+                p_end = i;
+                break;
+            }
+            ++param_idx;
+            if (param_idx == active_param)
+            {
+                p_start = i + 1;
+                found_param = true;
+            }
+        }
+    }
+    while (found_param && p_start < p_end && sig[p_start] == L' ')
+    {
+        ++p_start;
+    }
+
+    if (!found_param || p_start >= p_end)
+    {
+        font->render(sig, 0, cur_x, text_y, dim_col, LLFontGL::LEFT, LLFontGL::BOTTOM, LLFontGL::NORMAL, LLFontGL::NO_SHADOW);
+        return;
+    }
+
+    const LLWString prefix_str = sig.substr(0, p_start);
+    const LLWString active_str = sig.substr(p_start, p_end - p_start);
+    const LLWString suffix_str = sig.substr(p_end);
+
+    if (!prefix_str.empty())
+    {
+        font->render(prefix_str, 0, cur_x, text_y, dim_col, LLFontGL::LEFT, LLFontGL::BOTTOM, LLFontGL::NORMAL, LLFontGL::NO_SHADOW);
+        cur_x += font->getWidthF32(prefix_str.c_str(), 0, (S32)prefix_str.size());
+    }
+    font->render(active_str, 0, cur_x, text_y, active_col, LLFontGL::LEFT, LLFontGL::BOTTOM, LLFontGL::BOLD, LLFontGL::NO_SHADOW);
+    cur_x += font->getWidthF32(active_str.c_str(), 0, (S32)active_str.size());
+    if (!suffix_str.empty())
+    {
+        font->render(suffix_str, 0, cur_x, text_y, dim_col, LLFontGL::LEFT, LLFontGL::BOTTOM, LLFontGL::NORMAL, LLFontGL::NO_SHADOW);
+    }
 }
 
 void LLScriptEditor::drawAutocompletePopup()

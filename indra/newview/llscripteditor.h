@@ -134,6 +134,7 @@ private:
     void    drawCompileErrors();
     void    drawIndentGuides();
     void    drawFoldPlaceholders();
+    void    drawParameterHint();
     void    drawAutocompletePopup();
     void    drawMinimap();
     void    updateAutocomplete();
