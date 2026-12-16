@@ -1897,13 +1897,13 @@ void LLScriptEdCore::selectFirstError()
         }
     }
 
-    if (gSavedSettings.getBOOL("_NACL_LSLPreprocessor") && mPostEditor && mPreprocTab && mEditor && !mEditor->getIsLuauLanguage())
-    {
-        mPostEditor->setCompileErrors(errors);
-    }
-    else if (mEditor)
+    if (mEditor)
     {
         mEditor->setCompileErrors(errors);
+    }
+    if (mPostEditor)
+    {
+        mPostEditor->setCompileErrors(errors);
     }
 
     // Select the first item;
