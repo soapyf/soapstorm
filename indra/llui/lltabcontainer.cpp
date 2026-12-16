@@ -245,6 +245,7 @@ LLTabContainer::LLTabContainer(const LLTabContainer::Params& p)
     mRearrangeSignal(NULL),
 // [/SL:KB]
     mTabTearOffSignal(NULL),
+    mExternalDragDraw(false),
     mDraggingTab(false),
     mDraggingTornOff(false),
     mDragStartX(0),
@@ -596,25 +597,52 @@ void LLTabContainer::draw()
     {
         if (LLButton* drag_btn = mTabList[mCurrentTabIdx]->mButton)
         {
-            const LLRect& btn_rect = drag_btn->getRect();
-            const S32 btn_w = btn_rect.getWidth();
-            const S32 btn_h = btn_rect.getHeight();
-            const S32 draw_left = mDraggingTornOff
-                ? (mDragCurrentX - btn_w / 2)
-                : llclamp(mDragCurrentX - btn_w / 2, LLPANEL_BORDER_WIDTH, llmax(LLPANEL_BORDER_WIDTH, getRect().getWidth() - btn_w - LLPANEL_BORDER_WIDTH));
-            const S32 draw_bottom = mDraggingTornOff
-                ? (mDragCurrentY - btn_h / 2)
-                : btn_rect.mBottom;
-
             gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
-            gl_rect_2d(btn_rect, LLColor4(0.f, 0.f, 0.f, 0.35f));
-
-            gGL.pushUIMatrix();
-            gGL.translateUI((F32)draw_left, (F32)draw_bottom, 0.f);
-            drag_btn->draw();
-            gGL.popUIMatrix();
+            gl_rect_2d(drag_btn->getRect(), LLColor4(0.f, 0.f, 0.f, 0.35f));
+        }
+        if (!mExternalDragDraw)
+        {
+            drawDraggedTabInView(this);
         }
     }
+}
+
+void LLTabContainer::drawDraggedTabInView(const LLView* target_view)
+{
+    if (!target_view || !mDraggingTab || mIsVertical || getTabsHidden() || mCurrentTabIdx < 0 || mCurrentTabIdx >= (S32)mTabList.size())
+    {
+        return;
+    }
+
+    if (LLButton* drag_btn = mTabList[mCurrentTabIdx]->mButton)
+    {
+        const LLRect& btn_rect = drag_btn->getRect();
+        const S32 btn_w = btn_rect.getWidth();
+        const S32 btn_h = btn_rect.getHeight();
+        const S32 draw_left = mDraggingTornOff
+            ? (mDragCurrentX - btn_w / 2)
+            : llclamp(mDragCurrentX - btn_w / 2, LLPANEL_BORDER_WIDTH, llmax(LLPANEL_BORDER_WIDTH, getRect().getWidth() - btn_w - LLPANEL_BORDER_WIDTH));
+        const S32 draw_bottom = mDraggingTornOff
+            ? (mDragCurrentY - btn_h / 2)
+            : btn_rect.mBottom;
+
+        S32 target_x = draw_left;
+        S32 target_y = draw_bottom;
+        if (target_view != this)
+        {
+            localPointToOtherView(draw_left, draw_bottom, &target_x, &target_y, target_view);
+        }
+
+        gGL.pushUIMatrix();
+        gGL.translateUI((F32)target_x, (F32)target_y, 0.f);
+        drag_btn->draw();
+        gGL.popUIMatrix();
+    }
+}
+
+void LLTabContainer::getDragScreenPos(S32& screen_x, S32& screen_y) const
+{
+    localPointToScreen(mDragCurrentX, mDragCurrentY, &screen_x, &screen_y);
 }
 
 

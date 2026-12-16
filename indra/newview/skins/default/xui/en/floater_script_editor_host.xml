@@ -11,15 +11,58 @@
  single_instance="false"
  title="Script Editor"
  width="820">
-    <tab_container
-     background_visible="false"
-     follows="left|top|right|bottom"
+    <layout_stack
+     animate="false"
+     border_size="6"
+     follows="all"
      height="618"
      layout="topleft"
      left="2"
-     name="Preview Tabs"
-     tab_allow_rearrange="true"
-     tab_position="top"
+     name="script_split_stack"
+     orientation="horizontal"
      top="0"
-     width="816" />
+     width="816">
+        <layout_panel
+         auto_resize="true"
+         border="false"
+         height="618"
+         min_width="220"
+         name="left_pane"
+         user_resize="true"
+         visible="true"
+         width="816">
+            <tab_container
+             background_visible="false"
+             follows="all"
+             height="618"
+             layout="topleft"
+             left="0"
+             name="Preview Tabs"
+             tab_allow_rearrange="true"
+             tab_position="top"
+             top="0"
+             width="816" />
+        </layout_panel>
+        <layout_panel
+         auto_resize="true"
+         border="false"
+         height="618"
+         min_width="220"
+         name="right_pane"
+         user_resize="true"
+         visible="false"
+         width="408">
+            <tab_container
+             background_visible="false"
+             follows="all"
+             height="618"
+             layout="topleft"
+             left="0"
+             name="Secondary Tabs"
+             tab_allow_rearrange="true"
+             tab_position="top"
+             top="0"
+             width="408" />
+        </layout_panel>
+    </layout_stack>
 </multi_floater>

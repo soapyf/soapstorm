@@ -43,6 +43,8 @@ class LLMessageSystem;
 class LLScriptEditor;
 class LLButton;
 class LLCheckBoxCtrl;
+class LLLayoutStack;
+class LLLayoutPanel;
 class LLScrollListCtrl;
 class LLViewerObject;
 struct  LLEntryAndEdCore;
@@ -483,17 +485,32 @@ public:
     ~LLMultiScriptEditor() override = default;
 
     bool postBuild() override;
+    void draw() override;
     void onOpen(const LLSD& key) override;
     void setFocus(bool b) override;
     void tabOpen(LLFloater* opened_floater, bool from_click) override;
+    void showFloater(LLFloater* floaterp, LLTabContainer::eInsertionPoint insertion_point = LLTabContainer::END) override;
+    bool selectFloater(LLFloater* floaterp) override;
     void removeFloater(LLFloater* floaterp) override;
+    bool closeAllFloaters() override;
+    void updateFloaterTitle(LLFloater* floaterp) override;
     bool handleKeyHere(KEY key, MASK mask) override;
 
     static LLMultiScriptEditor* getHostInstance();
     static LLFloater* openScript(const std::string& name, const LLSD& key, bool focus = true);
 
 private:
+    void onSecondaryTabSelected();
     void onTabTearOff(LLPanel* panel, S32 screen_x, S32 screen_y);
+    void moveTabToPane(LLFloater* floaterp, bool to_right_pane);
+    S32  getTotalTabCount() const;
+    LLFloater* getFocusedTabFloater() const;
+
+    LLLayoutStack*  mSplitStack            { nullptr };
+    LLLayoutPanel*  mLeftPane              { nullptr };
+    LLLayoutPanel*  mRightPane             { nullptr };
+    LLTabContainer* mSecondaryTabContainer { nullptr };
+    bool            mPendingCloseIfEmpty   { false };
     static LLHandle<LLMultiScriptEditor> sLastFocusedHost;
 };
 

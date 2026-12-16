@@ -278,6 +278,10 @@ public:
 // [/SL:KB]
     typedef boost::signals2::signal<void(LLPanel*, S32, S32)> tab_tear_off_signal_t;
     boost::signals2::connection setTearOffCallback(const tab_tear_off_signal_t::slot_type& cb);
+    void setExternalDragDraw(bool enable) { mExternalDragDraw = enable; }
+    void drawDraggedTabInView(const LLView* target_view);
+    bool isDraggingTornOff() const { return mDraggingTab && mDraggingTornOff; }
+    void getDragScreenPos(S32& screen_x, S32& screen_y) const;
     // <FS:minerjr> [FIRE-36603] - LLTabContainer - Add button label to the tool tip when too long
     // Try to add the label tool tip if the label is truncated.
     bool addLabelToolTip(LLTabTuple* tuple);
@@ -327,6 +331,7 @@ private:
     tab_rearrange_signal_t*         mRearrangeSignal;
 // [/SL:KB]
     tab_tear_off_signal_t*          mTabTearOffSignal;
+    bool                            mExternalDragDraw;
     bool                            mDraggingTab;
     bool                            mDraggingTornOff;
     S32                             mDragStartX;
