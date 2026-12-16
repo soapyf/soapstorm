@@ -1897,13 +1897,93 @@ void LLScriptEdCore::selectFirstError()
         }
     }
 
-    if (mEditor)
-    {
-        mEditor->setCompileErrors(errors);
-    }
     if (mPostEditor)
     {
         mPostEditor->setCompileErrors(errors);
+    }
+    if (mEditor)
+    {
+        if (gSavedSettings.getBOOL("_NACL_LSLPreprocessor") && mPostEditor && !mEditor->getIsLuauLanguage() && !errors.empty())
+        {
+            const LLWString& post_text = mPostEditor->getWText();
+            const LLWString& src_text = mEditor->getWText();
+
+            auto split_lines = [](const LLWString& t) -> std::vector<LLWString>
+            {
+                std::vector<LLWString> out;
+                size_t pos = 0;
+                while (pos <= t.size())
+                {
+                    size_t nl = t.find(L'\n', pos);
+                    if (nl == LLWString::npos)
+                    {
+                        out.push_back(t.substr(pos));
+                        break;
+                    }
+                    out.push_back(t.substr(pos, nl - pos));
+                    pos = nl + 1;
+                }
+                return out;
+            };
+
+            auto trim_ws = [](const LLWString& s) -> LLWString
+            {
+                size_t a = 0;
+                while (a < s.size() && (s[a] == L' ' || s[a] == L'\t' || s[a] == L'\r')) ++a;
+                size_t b = s.size();
+                while (b > a && (s[b - 1] == L' ' || s[b - 1] == L'\t' || s[b - 1] == L'\r')) --b;
+                return s.substr(a, b - a);
+            };
+
+            const std::vector<LLWString> post_lines = split_lines(post_text);
+            const std::vector<LLWString> src_lines = split_lines(src_text);
+
+            S32 preproc_offset = 0;
+            static const LLWString sEndMarker = utf8str_to_wstring("//end_unprocessed_text");
+            for (S32 i = 0; i < (S32)post_lines.size(); ++i)
+            {
+                if (post_lines[i].find(sEndMarker) != LLWString::npos)
+                {
+                    preproc_offset = i + 1;
+                    break;
+                }
+            }
+
+            std::vector<LLScriptEditor::CompileError> mapped_errors;
+            mapped_errors.reserve(errors.size());
+            for (LLScriptEditor::CompileError err : errors)
+            {
+                if (err.line >= 0 && err.line < (S32)post_lines.size() && !src_lines.empty())
+                {
+                    const LLWString target_trimmed = trim_ws(post_lines[err.line]);
+                    const S32 approx_line = llclamp(err.line - preproc_offset, 0, (S32)src_lines.size() - 1);
+                    S32 best_line = approx_line;
+                    if (!target_trimmed.empty())
+                    {
+                        S32 best_dist = S32_MAX;
+                        for (S32 s = 0; s < (S32)src_lines.size(); ++s)
+                        {
+                            if (trim_ws(src_lines[s]) == target_trimmed)
+                            {
+                                const S32 dist = llabs(s - approx_line);
+                                if (dist < best_dist)
+                                {
+                                    best_dist = dist;
+                                    best_line = s;
+                                }
+                            }
+                        }
+                    }
+                    err.line = best_line;
+                }
+                mapped_errors.push_back(err);
+            }
+            mEditor->setCompileErrors(mapped_errors);
+        }
+        else
+        {
+            mEditor->setCompileErrors(errors);
+        }
     }
 
     // Select the first item;
