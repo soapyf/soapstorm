@@ -2610,12 +2610,12 @@ void LLScriptEdCore::refreshThemeCombo()
         return;
     }
     mThemeCombo->removeall();
-    const std::vector<std::string> names = LLScriptThemeMgr::instance().getThemeNames();
+    const std::vector<std::string> names = SSTScriptThemeMgr::instance().getThemeNames();
     for (const std::string& name : names)
     {
         mThemeCombo->add(name, LLSD(name));
     }
-    mThemeCombo->setSimple(LLScriptThemeMgr::instance().getActiveThemeName());
+    mThemeCombo->setSimple(SSTScriptThemeMgr::instance().getActiveThemeName());
 }
 
 void LLScriptEdCore::onThemeComboCommit()
@@ -2627,7 +2627,7 @@ void LLScriptEdCore::onThemeComboCommit()
     const std::string selected = mThemeCombo->getSelectedValue().asString();
     if (!selected.empty())
     {
-        LLScriptThemeMgr::instance().applyTheme(selected);
+        SSTScriptThemeMgr::instance().applyTheme(selected);
     }
 }
 
@@ -3892,15 +3892,15 @@ void LLLiveLSLEditor::setAssociatedExperience( LLHandle<LLLiveLSLEditor> editor,
     }
 }
 
-LLHandle<LLMultiScriptEditor> LLMultiScriptEditor::sLastFocusedHost;
+LLHandle<SSTMultiScriptEditor> SSTMultiScriptEditor::sLastFocusedHost;
 
-LLMultiScriptEditor::LLMultiScriptEditor(const LLSD& key)
+SSTMultiScriptEditor::SSTMultiScriptEditor(const LLSD& key)
     : LLMultiFloater(key)
 {
     mAutoResize = false;
 }
 
-bool LLMultiScriptEditor::postBuild()
+bool SSTMultiScriptEditor::postBuild()
 {
     mSplitStack = findChild<LLLayoutStack>("script_split_stack");
     mLeftPane = findChild<LLLayoutPanel>("left_pane");
@@ -3921,14 +3921,14 @@ bool LLMultiScriptEditor::postBuild()
     {
         mTabContainer->setAllowRearrange(true);
         mTabContainer->setExternalDragDraw(true);
-        mTabContainer->setTearOffCallback(boost::bind(&LLMultiScriptEditor::onTabTearOff, this, _1, _2, _3));
+        mTabContainer->setTearOffCallback(boost::bind(&SSTMultiScriptEditor::onTabTearOff, this, _1, _2, _3));
     }
     if (mSecondaryTabContainer)
     {
         mSecondaryTabContainer->setAllowRearrange(true);
         mSecondaryTabContainer->setExternalDragDraw(true);
-        mSecondaryTabContainer->setCommitCallback(boost::bind(&LLMultiScriptEditor::onSecondaryTabSelected, this));
-        mSecondaryTabContainer->setTearOffCallback(boost::bind(&LLMultiScriptEditor::onTabTearOff, this, _1, _2, _3));
+        mSecondaryTabContainer->setCommitCallback(boost::bind(&SSTMultiScriptEditor::onSecondaryTabSelected, this));
+        mSecondaryTabContainer->setTearOffCallback(boost::bind(&SSTMultiScriptEditor::onTabTearOff, this, _1, _2, _3));
     }
     if (mRightPane)
     {
@@ -3937,7 +3937,7 @@ bool LLMultiScriptEditor::postBuild()
     return true;
 }
 
-void LLMultiScriptEditor::draw()
+void SSTMultiScriptEditor::draw()
 {
     if (mPendingCloseIfEmpty)
     {
@@ -4001,7 +4001,7 @@ void LLMultiScriptEditor::draw()
         const LLFloaterReg::const_instance_list_t& hosts = LLFloaterReg::getFloaterList("script_editor_host");
         for (LLFloater* candidate : hosts)
         {
-            LLMultiScriptEditor* other = dynamic_cast<LLMultiScriptEditor*>(candidate);
+            SSTMultiScriptEditor* other = dynamic_cast<SSTMultiScriptEditor*>(candidate);
             if (!other || other == this || other->isDead() || !other->getVisible())
             {
                 continue;
@@ -4084,9 +4084,9 @@ void LLMultiScriptEditor::draw()
     }
 }
 
-void LLMultiScriptEditor::onOpen(const LLSD& key)
+void SSTMultiScriptEditor::onOpen(const LLSD& key)
 {
-    sLastFocusedHost = getDerivedHandle<LLMultiScriptEditor>();
+    sLastFocusedHost = getDerivedHandle<SSTMultiScriptEditor>();
     if (mTabContainer)
     {
         if (LLPreview* frontmost_preview = dynamic_cast<LLPreview*>(mTabContainer->getCurrentPanel()))
@@ -4100,16 +4100,16 @@ void LLMultiScriptEditor::onOpen(const LLSD& key)
     LLMultiFloater::onOpen(key);
 }
 
-void LLMultiScriptEditor::setFocus(bool b)
+void SSTMultiScriptEditor::setFocus(bool b)
 {
     if (b)
     {
-        sLastFocusedHost = getDerivedHandle<LLMultiScriptEditor>();
+        sLastFocusedHost = getDerivedHandle<SSTMultiScriptEditor>();
     }
     LLMultiFloater::setFocus(b);
 }
 
-void LLMultiScriptEditor::tabOpen(LLFloater* opened_floater, bool from_click)
+void SSTMultiScriptEditor::tabOpen(LLFloater* opened_floater, bool from_click)
 {
     if (LLPreview* opened_preview = dynamic_cast<LLPreview*>(opened_floater))
     {
@@ -4139,7 +4139,7 @@ void LLMultiScriptEditor::tabOpen(LLFloater* opened_floater, bool from_click)
     updateFloaterTitle(opened_floater);
 }
 
-void LLMultiScriptEditor::showFloater(LLFloater* floaterp, LLTabContainer::eInsertionPoint insertion_point)
+void SSTMultiScriptEditor::showFloater(LLFloater* floaterp, LLTabContainer::eInsertionPoint insertion_point)
 {
     if (floaterp && mSecondaryTabContainer && mSecondaryTabContainer->getIndexForPanel(floaterp) != -1)
     {
@@ -4149,7 +4149,7 @@ void LLMultiScriptEditor::showFloater(LLFloater* floaterp, LLTabContainer::eInse
     LLMultiFloater::showFloater(floaterp, insertion_point);
 }
 
-bool LLMultiScriptEditor::selectFloater(LLFloater* floaterp)
+bool SSTMultiScriptEditor::selectFloater(LLFloater* floaterp)
 {
     if (floaterp && mSecondaryTabContainer && mSecondaryTabContainer->getIndexForPanel(floaterp) != -1)
     {
@@ -4158,7 +4158,7 @@ bool LLMultiScriptEditor::selectFloater(LLFloater* floaterp)
     return LLMultiFloater::selectFloater(floaterp);
 }
 
-void LLMultiScriptEditor::removeFloater(LLFloater* floaterp)
+void SSTMultiScriptEditor::removeFloater(LLFloater* floaterp)
 {
     if (!floaterp)
     {
@@ -4197,7 +4197,7 @@ void LLMultiScriptEditor::removeFloater(LLFloater* floaterp)
     }
 }
 
-bool LLMultiScriptEditor::closeAllFloaters()
+bool SSTMultiScriptEditor::closeAllFloaters()
 {
     if (mSecondaryTabContainer)
     {
@@ -4227,7 +4227,7 @@ bool LLMultiScriptEditor::closeAllFloaters()
     return LLMultiFloater::closeAllFloaters();
 }
 
-void LLMultiScriptEditor::updateFloaterTitle(LLFloater* floaterp)
+void SSTMultiScriptEditor::updateFloaterTitle(LLFloater* floaterp)
 {
     if (!floaterp)
     {
@@ -4249,7 +4249,7 @@ void LLMultiScriptEditor::updateFloaterTitle(LLFloater* floaterp)
     LLMultiFloater::updateFloaterTitle(floaterp);
 }
 
-bool LLMultiScriptEditor::handleKeyHere(KEY key, MASK mask)
+bool SSTMultiScriptEditor::handleKeyHere(KEY key, MASK mask)
 {
     if (mask == MASK_CONTROL && (key == 'W' || key == 'w'))
     {
@@ -4289,9 +4289,9 @@ bool LLMultiScriptEditor::handleKeyHere(KEY key, MASK mask)
     return LLMultiFloater::handleKeyHere(key, mask);
 }
 
-LLMultiScriptEditor* LLMultiScriptEditor::getHostInstance()
+SSTMultiScriptEditor* SSTMultiScriptEditor::getHostInstance()
 {
-    if (LLMultiScriptEditor* last_host = sLastFocusedHost.get())
+    if (SSTMultiScriptEditor* last_host = sLastFocusedHost.get())
     {
         if (!last_host->isDead() && last_host->getVisible())
         {
@@ -4302,7 +4302,7 @@ LLMultiScriptEditor* LLMultiScriptEditor::getHostInstance()
     const LLFloaterReg::const_instance_list_t& hosts = LLFloaterReg::getFloaterList("script_editor_host");
     for (LLFloater* floater : hosts)
     {
-        if (LLMultiScriptEditor* host = dynamic_cast<LLMultiScriptEditor*>(floater))
+        if (SSTMultiScriptEditor* host = dynamic_cast<SSTMultiScriptEditor*>(floater))
         {
             if (!host->isDead() && host->getVisible())
             {
@@ -4311,19 +4311,19 @@ LLMultiScriptEditor* LLMultiScriptEditor::getHostInstance()
         }
     }
 
-    return LLFloaterReg::getTypedInstance<LLMultiScriptEditor>("script_editor_host", LLSD(LLUUID::generateNewID()));
+    return LLFloaterReg::getTypedInstance<SSTMultiScriptEditor>("script_editor_host", LLSD(LLUUID::generateNewID()));
 }
 
-LLFloater* LLMultiScriptEditor::openScript(const std::string& name, const LLSD& key, bool focus)
+LLFloater* SSTMultiScriptEditor::openScript(const std::string& name, const LLSD& key, bool focus)
 {
-    if (!gSavedSettings.getBOOL("FSScriptEditorTabbed") || LLFloater::getFloaterHost() != nullptr)
+    if (!gSavedSettings.getBOOL("SSTScriptEditorTabbed") || LLFloater::getFloaterHost() != nullptr)
     {
         return LLFloaterReg::showInstance(name, key, focus);
     }
 
     if (LLFloater* existing = LLFloaterReg::findInstance(name, key))
     {
-        if (LLMultiScriptEditor* existing_host = dynamic_cast<LLMultiScriptEditor*>(existing->getHost()))
+        if (SSTMultiScriptEditor* existing_host = dynamic_cast<SSTMultiScriptEditor*>(existing->getHost()))
         {
             if (existing_host->mSecondaryTabContainer && existing_host->mSecondaryTabContainer->getIndexForPanel(existing) != -1)
             {
@@ -4339,7 +4339,7 @@ LLFloater* LLMultiScriptEditor::openScript(const std::string& name, const LLSD& 
         }
     }
 
-    LLMultiScriptEditor* host = getHostInstance();
+    SSTMultiScriptEditor* host = getHostInstance();
     if (!host)
     {
         return LLFloaterReg::showInstance(name, key, focus);
@@ -4367,7 +4367,7 @@ LLFloater* LLMultiScriptEditor::openScript(const std::string& name, const LLSD& 
     return floater;
 }
 
-void LLMultiScriptEditor::onSecondaryTabSelected()
+void SSTMultiScriptEditor::onSecondaryTabSelected()
 {
     if (mSecondaryTabContainer)
     {
@@ -4378,13 +4378,13 @@ void LLMultiScriptEditor::onSecondaryTabSelected()
     }
 }
 
-S32 LLMultiScriptEditor::getTotalTabCount() const
+S32 SSTMultiScriptEditor::getTotalTabCount() const
 {
     return (mTabContainer ? mTabContainer->getTabCount() : 0)
          + (mSecondaryTabContainer ? mSecondaryTabContainer->getTabCount() : 0);
 }
 
-LLFloater* LLMultiScriptEditor::getFocusedTabFloater() const
+LLFloater* SSTMultiScriptEditor::getFocusedTabFloater() const
 {
     if (mSecondaryTabContainer)
     {
@@ -4406,7 +4406,7 @@ LLFloater* LLMultiScriptEditor::getFocusedTabFloater() const
     return mSecondaryTabContainer ? dynamic_cast<LLFloater*>(mSecondaryTabContainer->getCurrentPanel()) : nullptr;
 }
 
-void LLMultiScriptEditor::moveTabToPane(LLFloater* floaterp, bool to_right_pane)
+void SSTMultiScriptEditor::moveTabToPane(LLFloater* floaterp, bool to_right_pane)
 {
     if (!floaterp || !mTabContainer || !mSecondaryTabContainer || !mRightPane)
     {
@@ -4469,7 +4469,7 @@ void LLMultiScriptEditor::moveTabToPane(LLFloater* floaterp, bool to_right_pane)
     }
 }
 
-void LLMultiScriptEditor::onTabTearOff(LLPanel* panel, S32 screen_x, S32 screen_y)
+void SSTMultiScriptEditor::onTabTearOff(LLPanel* panel, S32 screen_x, S32 screen_y)
 {
     LLFloater* floaterp = dynamic_cast<LLFloater*>(panel);
     if (!floaterp)
@@ -4502,10 +4502,10 @@ void LLMultiScriptEditor::onTabTearOff(LLPanel* panel, S32 screen_x, S32 screen_
 
     // 2. Check if dropped into another open script editor host window
     const LLFloaterReg::const_instance_list_t& hosts = LLFloaterReg::getFloaterList("script_editor_host");
-    LLMultiScriptEditor* target_host = nullptr;
+    SSTMultiScriptEditor* target_host = nullptr;
     for (LLFloater* candidate : hosts)
     {
-        LLMultiScriptEditor* host = dynamic_cast<LLMultiScriptEditor*>(candidate);
+        SSTMultiScriptEditor* host = dynamic_cast<SSTMultiScriptEditor*>(candidate);
         if (host && host != this && !host->isDead() && host->getVisible() && host->calcScreenRect().pointInRect(screen_x, screen_y))
         {
             target_host = host;
@@ -4532,7 +4532,7 @@ void LLMultiScriptEditor::onTabTearOff(LLPanel* panel, S32 screen_x, S32 screen_
     }
 
     // 3. Tear off into a brand new script editor window
-    LLMultiScriptEditor* new_host = LLFloaterReg::showTypedInstance<LLMultiScriptEditor>("script_editor_host", LLSD(LLUUID::generateNewID()), TAKE_FOCUS_YES);
+    SSTMultiScriptEditor* new_host = LLFloaterReg::showTypedInstance<SSTMultiScriptEditor>("script_editor_host", LLSD(LLUUID::generateNewID()), TAKE_FOCUS_YES);
     if (!new_host)
     {
         return;

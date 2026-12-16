@@ -1561,7 +1561,7 @@ void open_inventory_offer(const uuid_vec_t& objects, const std::string& from_nam
                         LLFloaterReg::showInstance("preview_anim", LLSD(obj_id), take_focus);
                         break;
                     case LLAssetType::AT_SCRIPT:
-                        LLMultiScriptEditor::openScript("preview_script", LLSD(obj_id), take_focus);
+                        SSTMultiScriptEditor::openScript("preview_script", LLSD(obj_id), take_focus);
                         break;
                     case LLAssetType::AT_SOUND:
                         LLFloaterReg::showInstance("preview_sound", LLSD(obj_id), take_focus);

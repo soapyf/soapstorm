@@ -61,8 +61,8 @@ bool LLFloaterScriptEdPrefs::postBuild()
     getChild<LLButton>("save_custom_theme_btn")->setClickedCallback(boost::bind(&LLFloaterScriptEdPrefs::onSaveCustomTheme, this));
     getChild<LLButton>("delete_custom_theme_btn")->setClickedCallback(boost::bind(&LLFloaterScriptEdPrefs::onDeleteCustomTheme, this));
 
-    const std::string active = LLScriptThemeMgr::instance().getActiveThemeName();
-    if (!LLScriptThemeMgr::instance().isBuiltInTheme(active))
+    const std::string active = SSTScriptThemeMgr::instance().getActiveThemeName();
+    if (!SSTScriptThemeMgr::instance().isBuiltInTheme(active))
     {
         getChild<LLLineEditor>("custom_theme_name")->setText(active);
     }
@@ -112,7 +112,7 @@ void LLFloaterScriptEdPrefs::onSaveCustomTheme()
         return;
     }
     const std::string theme_name = name_edit->getText();
-    if (LLScriptThemeMgr::instance().saveCustomTheme(theme_name))
+    if (SSTScriptThemeMgr::instance().saveCustomTheme(theme_name))
     {
         refreshPreviewTheme();
     }
@@ -124,9 +124,9 @@ void LLFloaterScriptEdPrefs::onDeleteCustomTheme()
     std::string theme_name = name_edit ? name_edit->getText() : "";
     if (theme_name.empty())
     {
-        theme_name = LLScriptThemeMgr::instance().getActiveThemeName();
+        theme_name = SSTScriptThemeMgr::instance().getActiveThemeName();
     }
-    if (LLScriptThemeMgr::instance().deleteCustomTheme(theme_name))
+    if (SSTScriptThemeMgr::instance().deleteCustomTheme(theme_name))
     {
         if (name_edit)
         {

@@ -29076,7 +29076,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>3</integer>
     </map>
-    <key>FSScriptEditorTabbed</key>
+    <key>SSTScriptEditorTabbed</key>
     <map>
       <key>Comment</key>
       <string>Open scripts as tabs in a shared script editor window</string>

@@ -285,7 +285,7 @@ LLScriptEditor::LLScriptEditor(const Params& p)
         updateRects();
     }
 
-    LLScriptThemeMgr::instance().ensureLoaded();
+    SSTScriptThemeMgr::instance().ensureLoaded();
     refreshThemeColors();
 }
 
@@ -3948,18 +3948,18 @@ void LLScriptEditor::refreshThemeColors()
     mCursorColor = LLUIColorTable::instance().getColor("ScriptCursorColor");
 }
 
-LLScriptThemeMgr& LLScriptThemeMgr::instance()
+SSTScriptThemeMgr& SSTScriptThemeMgr::instance()
 {
-    static LLScriptThemeMgr sInstance;
+    static SSTScriptThemeMgr sInstance;
     return sInstance;
 }
 
-std::string LLScriptThemeMgr::getThemesDir() const
+std::string SSTScriptThemeMgr::getThemesDir() const
 {
     return gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, "script_themes");
 }
 
-std::string LLScriptThemeMgr::sanitizeFileName(const std::string& name)
+std::string SSTScriptThemeMgr::sanitizeFileName(const std::string& name)
 {
     std::string out;
     out.reserve(name.size());
@@ -3982,7 +3982,7 @@ std::string LLScriptThemeMgr::sanitizeFileName(const std::string& name)
     return out;
 }
 
-void LLScriptThemeMgr::registerBuiltInThemes()
+void SSTScriptThemeMgr::registerBuiltInThemes()
 {
     // Capture current skin colors as "Default" before any override
     ColorMap default_map;
@@ -4017,7 +4017,7 @@ void LLScriptThemeMgr::registerBuiltInThemes()
     mBuiltInNames.insert("VS Code Dark+");
 }
 
-void LLScriptThemeMgr::loadCustomThemes()
+void SSTScriptThemeMgr::loadCustomThemes()
 {
     const std::string dir = getThemesDir();
     if (!gDirUtilp->fileExists(dir))
@@ -4061,7 +4061,7 @@ void LLScriptThemeMgr::loadCustomThemes()
     }
 }
 
-void LLScriptThemeMgr::ensureLoaded()
+void SSTScriptThemeMgr::ensureLoaded()
 {
     if (mLoaded)
     {
@@ -4071,7 +4071,7 @@ void LLScriptThemeMgr::ensureLoaded()
     registerBuiltInThemes();
     loadCustomThemes();
 
-    const std::string saved_theme = gSavedSettings.getString("ScriptEditorTheme");
+    const std::string saved_theme = gSavedSettings.getString("SSTScriptEditorTheme");
     if (!saved_theme.empty() && saved_theme != "Default" && mThemes.count(saved_theme))
     {
         const ColorMap& cmap = mThemes[saved_theme];
@@ -4082,7 +4082,7 @@ void LLScriptThemeMgr::ensureLoaded()
     }
 }
 
-std::vector<std::string> LLScriptThemeMgr::getThemeNames()
+std::vector<std::string> SSTScriptThemeMgr::getThemeNames()
 {
     ensureLoaded();
     std::vector<std::string> names;
@@ -4098,18 +4098,18 @@ std::vector<std::string> LLScriptThemeMgr::getThemeNames()
     return names;
 }
 
-std::string LLScriptThemeMgr::getActiveThemeName() const
+std::string SSTScriptThemeMgr::getActiveThemeName() const
 {
-    const std::string active = gSavedSettings.getString("ScriptEditorTheme");
+    const std::string active = gSavedSettings.getString("SSTScriptEditorTheme");
     return mThemes.count(active) ? active : "Default";
 }
 
-bool LLScriptThemeMgr::isBuiltInTheme(const std::string& name) const
+bool SSTScriptThemeMgr::isBuiltInTheme(const std::string& name) const
 {
     return mBuiltInNames.count(name) > 0;
 }
 
-bool LLScriptThemeMgr::applyTheme(const std::string& name)
+bool SSTScriptThemeMgr::applyTheme(const std::string& name)
 {
     ensureLoaded();
     auto it = mThemes.find(name);
@@ -4122,7 +4122,7 @@ bool LLScriptThemeMgr::applyTheme(const std::string& name)
     {
         LLUIColorTable::instance().setColor(kv.first, kv.second);
     }
-    gSavedSettings.setString("ScriptEditorTheme", name);
+    gSavedSettings.setString("SSTScriptEditorTheme", name);
 
     LLFloaterReg::const_instance_list_t floaters = LLFloaterReg::getFloaterList("preview_script");
     for (LLFloater* floater : floaters)
@@ -4135,7 +4135,7 @@ bool LLScriptThemeMgr::applyTheme(const std::string& name)
     return true;
 }
 
-bool LLScriptThemeMgr::saveCustomTheme(const std::string& name)
+bool SSTScriptThemeMgr::saveCustomTheme(const std::string& name)
 {
     ensureLoaded();
     std::string clean_name = name;
@@ -4173,7 +4173,7 @@ bool LLScriptThemeMgr::saveCustomTheme(const std::string& name)
     return applyTheme(clean_name);
 }
 
-bool LLScriptThemeMgr::deleteCustomTheme(const std::string& name)
+bool SSTScriptThemeMgr::deleteCustomTheme(const std::string& name)
 {
     ensureLoaded();
     if (isBuiltInTheme(name) || !mThemes.count(name))

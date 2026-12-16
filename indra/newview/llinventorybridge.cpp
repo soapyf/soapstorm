@@ -9372,7 +9372,7 @@ public:
         LLViewerInventoryItem* item = getItem();
         if (item)
         {
-            LLMultiScriptEditor::openScript("preview_script", LLSD(mUUID), TAKE_FOCUS_YES);
+            SSTMultiScriptEditor::openScript("preview_script", LLSD(mUUID), TAKE_FOCUS_YES);
         }
         LLInvFVBridgeAction::doIt();
     }

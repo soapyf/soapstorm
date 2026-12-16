@@ -481,11 +481,11 @@ private:
     std::string         mObjectName;
 };
 
-class LLMultiScriptEditor : public LLMultiFloater
+class SSTMultiScriptEditor : public LLMultiFloater
 {
 public:
-    LLMultiScriptEditor(const LLSD& key);
-    ~LLMultiScriptEditor() override = default;
+    SSTMultiScriptEditor(const LLSD& key);
+    ~SSTMultiScriptEditor() override = default;
 
     bool postBuild() override;
     void draw() override;
@@ -499,7 +499,7 @@ public:
     void updateFloaterTitle(LLFloater* floaterp) override;
     bool handleKeyHere(KEY key, MASK mask) override;
 
-    static LLMultiScriptEditor* getHostInstance();
+    static SSTMultiScriptEditor* getHostInstance();
     static LLFloater* openScript(const std::string& name, const LLSD& key, bool focus = true);
 
 private:
@@ -514,6 +514,6 @@ private:
     LLLayoutPanel*  mRightPane             { nullptr };
     LLTabContainer* mSecondaryTabContainer { nullptr };
     bool            mPendingCloseIfEmpty   { false };
-    static LLHandle<LLMultiScriptEditor> sLastFocusedHost;
+    static LLHandle<SSTMultiScriptEditor> sLastFocusedHost;
 };
 
