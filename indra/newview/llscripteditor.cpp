@@ -244,6 +244,10 @@ LLScriptEditor::LLScriptEditor(const Params& p)
     mHoveredFoldLine(-1),
     mAutoClosePos(-1),
     mHasErrorTooltip(false),
+    mAutocompleteOpen(false),
+    mAutocompleteStartPos(0),
+    mAutocompleteSelectedIdx(0),
+    mAutocompleteScrollOffset(0),
     mUseDefaultFontSize(p.default_font_size),
     mLuauLanguage(false),
     mKeywordsGeneration(0),
@@ -321,6 +325,7 @@ void LLScriptEditor::draw()
     {
         drawMinimap();
     }
+    drawAutocompletePopup();
 
     drawPreeditMarker();
 
@@ -1233,6 +1238,257 @@ void LLScriptEditor::clearCompileErrors()
     }
 }
 
+void LLScriptEditor::updateAutocomplete()
+{
+    if (mReadOnly || mHasBoxSelection || hasSelection() || !hasFocus())
+    {
+        dismissAutocomplete();
+        return;
+    }
+
+    const LLWString& text = getWText();
+    const S32 text_len = (S32)text.size();
+    const S32 cursor = llclamp(mCursorPos, 0, text_len);
+    S32 word_start = cursor;
+    while (word_start > 0 && LLWStringUtil::isPartOfWord(text[word_start - 1]))
+    {
+        --word_start;
+    }
+
+    const S32 prefix_len = cursor - word_start;
+    if (prefix_len < 2)
+    {
+        dismissAutocomplete();
+        return;
+    }
+
+    const LLWString prefix = text.substr(word_start, prefix_len);
+    LLWString prefix_lower = prefix;
+    LLWStringUtil::toLower(prefix_lower);
+
+    mAutocompleteItems.clear();
+    for (LLKeywords::keyword_iterator_t it = keywordsBegin(); it != keywordsEnd(); ++it)
+    {
+        const LLKeywordToken* tok = it->second;
+        if (!tok)
+        {
+            continue;
+        }
+        const LLKeywordToken::ETokenType t = tok->getType();
+        if (t == LLKeywordToken::TT_LINE ||
+            t == LLKeywordToken::TT_TWO_SIDED_DELIMITER ||
+            t == LLKeywordToken::TT_ONE_SIDED_DELIMITER ||
+            t == LLKeywordToken::TT_DOUBLE_QUOTATION_MARKS ||
+            t == LLKeywordToken::TT_LONG_BRACKET)
+        {
+            continue;
+        }
+
+        const LLWString& label = tok->getToken();
+        if ((S32)label.size() < prefix_len)
+        {
+            continue;
+        }
+
+        LLWString label_prefix_lower = label.substr(0, prefix_len);
+        LLWStringUtil::toLower(label_prefix_lower);
+        if (label_prefix_lower != prefix_lower)
+        {
+            continue;
+        }
+
+        const bool exact_prefix = (label.compare(0, prefix_len, prefix) == 0);
+        mAutocompleteItems.push_back({ label, tok->getToolTip(), tok->getColor().get(), t, exact_prefix });
+    }
+
+    if (mAutocompleteItems.empty() ||
+        (mAutocompleteItems.size() == 1 && mAutocompleteItems[0].label == prefix))
+    {
+        dismissAutocomplete();
+        return;
+    }
+
+    std::sort(mAutocompleteItems.begin(), mAutocompleteItems.end(), [](const AutocompleteItem& a, const AutocompleteItem& b) {
+        if (a.exact_prefix != b.exact_prefix)
+        {
+            return a.exact_prefix > b.exact_prefix;
+        }
+        if (a.label.size() != b.label.size())
+        {
+            return a.label.size() < b.label.size();
+        }
+        return a.label < b.label;
+    });
+
+    if (mAutocompleteItems.size() > 64)
+    {
+        mAutocompleteItems.resize(64);
+    }
+
+    mAutocompleteOpen = true;
+    mAutocompleteStartPos = word_start;
+    mAutocompleteSelectedIdx = 0;
+    mAutocompleteScrollOffset = 0;
+}
+
+void LLScriptEditor::dismissAutocomplete()
+{
+    mAutocompleteOpen = false;
+    mAutocompleteItems.clear();
+    mAutocompleteRect = LLRect::null;
+    mAutocompleteSelectedIdx = 0;
+    mAutocompleteScrollOffset = 0;
+}
+
+bool LLScriptEditor::acceptAutocomplete()
+{
+    if (!mAutocompleteOpen || mAutocompleteSelectedIdx < 0 || mAutocompleteSelectedIdx >= (S32)mAutocompleteItems.size())
+    {
+        dismissAutocomplete();
+        return false;
+    }
+
+    LLWString completion = mAutocompleteItems[mAutocompleteSelectedIdx].label;
+    const S32 text_len = getLength();
+    const S32 start_pos = llclamp(mAutocompleteStartPos, 0, text_len);
+    const S32 end_pos = llclamp(mCursorPos, start_pos, text_len);
+    dismissAutocomplete();
+
+    mSelectionStart = start_pos;
+    mSelectionEnd = end_pos;
+    LLTextEditor::insertText(completion);
+    mAutoClosePos = -1;
+    return true;
+}
+
+void LLScriptEditor::drawAutocompletePopup()
+{
+    if (!mAutocompleteOpen || mAutocompleteItems.empty() || !getFont() || !hasFocus())
+    {
+        mAutocompleteRect = LLRect::null;
+        return;
+    }
+
+    const LLFontGL* font = getFont();
+    const S32 line_idx = getLineNumFromDocIndex(mCursorPos, true);
+    if (line_idx < 0 || line_idx >= (S32)mLineInfoList.size())
+    {
+        mAutocompleteRect = LLRect::null;
+        return;
+    }
+
+    const LLRect content_display_rect = getVisibleDocumentRect();
+    const S32 tx = mVisibleTextRect.mLeft - content_display_rect.mLeft;
+    const S32 ty = mVisibleTextRect.mBottom - content_display_rect.mBottom;
+    const line_info& line = mLineInfoList[line_idx];
+    const S32 col = llmax(0, mAutocompleteStartPos - line.mDocIndexStart);
+    const S32 anchor_x = static_cast<S32>(llround(getXForLineCol(line_idx, col))) + tx;
+    const S32 line_top = line.mRect.mTop + ty;
+    const S32 line_bottom = line.mRect.mBottom + ty;
+
+    constexpr S32 MAX_VISIBLE = 8;
+    const S32 visible_rows = llmin(MAX_VISIBLE, (S32)mAutocompleteItems.size());
+    const S32 row_h = llmax(16, font->getLineHeight() + 4);
+    const bool has_tooltip = (mAutocompleteSelectedIdx >= 0 &&
+                              mAutocompleteSelectedIdx < (S32)mAutocompleteItems.size() &&
+                              !mAutocompleteItems[mAutocompleteSelectedIdx].tooltip.empty());
+    const S32 footer_h = has_tooltip ? (row_h + 2) : 0;
+    const S32 popup_h = (visible_rows * row_h) + footer_h + 4;
+    const S32 popup_w = 300;
+
+    const LLRect& local_rect = getLocalRect();
+    const S32 max_right = mShowMinimap ? getMinimapRect().mLeft : local_rect.mRight;
+    S32 left = llclamp(anchor_x - 2, mVisibleTextRect.mLeft, llmax(mVisibleTextRect.mLeft, max_right - popup_w - 4));
+    S32 top = line_bottom - 2;
+    S32 bottom = top - popup_h;
+    if (bottom < local_rect.mBottom + 4)
+    {
+        bottom = line_top + 2;
+        top = bottom + popup_h;
+    }
+    mAutocompleteRect = LLRect(left, top, left + popup_w, bottom);
+
+    const F32 alpha = getCurrentTransparency();
+    LLGLSUIDefault gls_ui;
+    LLLocalClipRect clip(local_rect);
+    gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+
+    gl_rect_2d(mAutocompleteRect, LLColor4(0.145f, 0.145f, 0.150f, 0.97f * alpha), true);
+    gl_rect_2d(mAutocompleteRect, LLColor4(0.32f, 0.32f, 0.34f, 0.95f * alpha), false);
+
+    S32 cur_y = mAutocompleteRect.mTop - 2;
+    for (S32 r = 0; r < visible_rows; ++r)
+    {
+        const S32 idx = mAutocompleteScrollOffset + r;
+        if (idx >= (S32)mAutocompleteItems.size())
+        {
+            break;
+        }
+        const AutocompleteItem& item = mAutocompleteItems[idx];
+        const S32 row_top = cur_y;
+        const S32 row_bot = cur_y - row_h;
+
+        if (idx == mAutocompleteSelectedIdx)
+        {
+            gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+            gl_rect_2d(mAutocompleteRect.mLeft + 1, row_top, mAutocompleteRect.mRight - 1, row_bot,
+                       LLColor4(0.035f, 0.278f, 0.443f, 0.95f * alpha), true);
+        }
+
+        const std::string badge_str = (item.type == LLKeywordToken::TT_FUNCTION) ? "fn" :
+                                      (item.type == LLKeywordToken::TT_EVENT) ? "ev" :
+                                      (item.type == LLKeywordToken::TT_CONSTANT) ? "K" :
+                                      (item.type == LLKeywordToken::TT_TYPE) ? "ty" : "kw";
+        const LLColor4 badge_col = item.color % alpha;
+        font->render(utf8str_to_wstring(badge_str),
+                     0,
+                     (F32)(mAutocompleteRect.mLeft + 6),
+                     (F32)(row_bot + 2),
+                     badge_col,
+                     LLFontGL::LEFT,
+                     LLFontGL::BOTTOM,
+                     LLFontGL::BOLD,
+                     LLFontGL::NO_SHADOW,
+                     S32_MAX,
+                     22);
+
+        const LLColor4 text_col = (idx == mAutocompleteSelectedIdx) ? (LLColor4::white % alpha) : (mFgColor.get() % alpha);
+        font->render(item.label,
+                     0,
+                     (F32)(mAutocompleteRect.mLeft + 30),
+                     (F32)(row_bot + 2),
+                     text_col,
+                     LLFontGL::LEFT,
+                     LLFontGL::BOTTOM,
+                     LLFontGL::NORMAL,
+                     LLFontGL::NO_SHADOW,
+                     S32_MAX,
+                     popup_w - 36);
+
+        cur_y -= row_h;
+    }
+
+    if (has_tooltip)
+    {
+        const S32 footer_top = cur_y;
+        const S32 footer_bot = mAutocompleteRect.mBottom + 2;
+        gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+        gl_rect_2d(mAutocompleteRect.mLeft + 1, footer_top, mAutocompleteRect.mRight - 1, footer_top - 1,
+                   LLColor4(0.30f, 0.30f, 0.32f, 0.90f * alpha), true);
+        font->render(mAutocompleteItems[mAutocompleteSelectedIdx].tooltip,
+                     0,
+                     (F32)(mAutocompleteRect.mLeft + 6),
+                     (F32)(footer_bot + 1),
+                     LLColor4(0.75f, 0.78f, 0.82f, 0.95f * alpha),
+                     LLFontGL::LEFT,
+                     LLFontGL::BOTTOM,
+                     LLFontGL::NORMAL,
+                     LLFontGL::NO_SHADOW,
+                     S32_MAX,
+                     popup_w - 12);
+    }
+}
+
 void LLScriptEditor::drawCompileErrors()
 {
     if (mCompileErrors.empty() || mLineInfoList.empty() || !getFont())
@@ -1914,6 +2170,45 @@ void LLScriptEditor::startOfLine()
 // <FS:Ansariel> Show keyword help on F1
 bool LLScriptEditor::handleKeyHere(KEY key, MASK mask)
 {
+    if (mAutocompleteOpen)
+    {
+        if (key == KEY_ESCAPE && mask == MASK_NONE)
+        {
+            dismissAutocomplete();
+            return true;
+        }
+        if ((key == KEY_TAB || key == KEY_RETURN) && mask == MASK_NONE)
+        {
+            if (acceptAutocomplete())
+            {
+                return true;
+            }
+        }
+        if (key == KEY_DOWN && mask == MASK_NONE && !mAutocompleteItems.empty())
+        {
+            mAutocompleteSelectedIdx = llmin((S32)mAutocompleteItems.size() - 1, mAutocompleteSelectedIdx + 1);
+            constexpr S32 MAX_VISIBLE = 8;
+            if (mAutocompleteSelectedIdx >= mAutocompleteScrollOffset + MAX_VISIBLE)
+            {
+                mAutocompleteScrollOffset = mAutocompleteSelectedIdx - MAX_VISIBLE + 1;
+            }
+            return true;
+        }
+        if (key == KEY_UP && mask == MASK_NONE && !mAutocompleteItems.empty())
+        {
+            mAutocompleteSelectedIdx = llmax(0, mAutocompleteSelectedIdx - 1);
+            if (mAutocompleteSelectedIdx < mAutocompleteScrollOffset)
+            {
+                mAutocompleteScrollOffset = mAutocompleteSelectedIdx;
+            }
+            return true;
+        }
+        if (key == KEY_LEFT || key == KEY_RIGHT || key == KEY_HOME || key == KEY_END)
+        {
+            dismissAutocomplete();
+        }
+    }
+
     if (mHasBoxSelection)
     {
         if (key == KEY_ESCAPE && mask == MASK_NONE)
@@ -2011,6 +2306,13 @@ bool LLScriptEditor::handleKeyHere(KEY key, MASK mask)
             mAutoClosePos = -1;
             return true;
         }
+    }
+
+    if (key == KEY_BACKSPACE && mask == MASK_NONE && !mReadOnly && !mHasBoxSelection && !hasSelection())
+    {
+        const bool handled = LLTextEditor::handleKeyHere(key, mask);
+        updateAutocomplete();
+        return handled;
     }
 
     if (key == KEY_F1 && mask == MASK_NONE)
@@ -2223,6 +2525,22 @@ void LLScriptEditor::drawMinimap()
 bool LLScriptEditor::handleMouseDown(S32 x, S32 y, MASK mask)
 {
     clearBoxSelection();
+    if (mAutocompleteOpen && !mAutocompleteRect.isEmpty() && mAutocompleteRect.pointInRect(x, y))
+    {
+        const S32 row_h = llmax(16, (getFont() ? getFont()->getLineHeight() : 14) + 4);
+        const S32 rel_y = mAutocompleteRect.mTop - 2 - y;
+        if (rel_y >= 0)
+        {
+            const S32 clicked_idx = mAutocompleteScrollOffset + (rel_y / row_h);
+            if (clicked_idx >= 0 && clicked_idx < (S32)mAutocompleteItems.size())
+            {
+                mAutocompleteSelectedIdx = clicked_idx;
+                acceptAutocomplete();
+                return true;
+            }
+        }
+    }
+    dismissAutocomplete();
     const S32 fold_line = getFoldLineAtPos(x, y);
     if (fold_line >= 0 && toggleFoldAtLine(fold_line))
     {
@@ -2409,6 +2727,13 @@ bool LLScriptEditor::handleHover(S32 x, S32 y, MASK mask)
 
 bool LLScriptEditor::handleScrollWheel(S32 x, S32 y, S32 clicks)
 {
+    if (mAutocompleteOpen && !mAutocompleteRect.isEmpty() && mAutocompleteRect.pointInRect(x, y))
+    {
+        constexpr S32 MAX_VISIBLE = 8;
+        const S32 max_scroll = llmax(0, (S32)mAutocompleteItems.size() - MAX_VISIBLE);
+        mAutocompleteScrollOffset = llclamp(mAutocompleteScrollOffset + clicks, 0, max_scroll);
+        return true;
+    }
     return LLTextEditor::handleScrollWheel(x, y, clicks * SCRIPT_SCROLL_MULTIPLIER);
 }
 
@@ -2517,7 +2842,19 @@ bool LLScriptEditor::handleUnicodeCharHere(llwchar uni_char)
         }
     }
 
-    return LLTextEditor::handleUnicodeCharHere(uni_char);
+    const bool handled = LLTextEditor::handleUnicodeCharHere(uni_char);
+    if (handled)
+    {
+        if (LLWStringUtil::isPartOfWord(uni_char))
+        {
+            updateAutocomplete();
+        }
+        else
+        {
+            dismissAutocomplete();
+        }
+    }
+    return handled;
 }
 
 bool LLScriptEditor::canCopy() const

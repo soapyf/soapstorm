@@ -119,13 +119,26 @@ private:
         bool collapsed;
     };
 
+    struct AutocompleteItem
+    {
+        LLWString   label;
+        LLWString   tooltip;
+        LLColor4    color;
+        LLKeywordToken::ETokenType type;
+        bool        exact_prefix;
+    };
+
     void    drawLineNumbers();
     void    drawCurrentLineHighlight();
     void    drawBracketAndOccurrenceHighlights();
     void    drawCompileErrors();
     void    drawIndentGuides();
     void    drawFoldPlaceholders();
+    void    drawAutocompletePopup();
     void    drawMinimap();
+    void    updateAutocomplete();
+    void    dismissAutocomplete();
+    bool    acceptAutocomplete();
     void    updateFoldRegions();
     void    rebuildHiddenLines();
     bool    toggleFoldAtLine(S32 doc_line_num);
@@ -185,6 +198,12 @@ private:
     S32         mAutoClosePos;
     std::vector<CompileError> mCompileErrors;
     bool        mHasErrorTooltip;
+    bool        mAutocompleteOpen;
+    S32         mAutocompleteStartPos;
+    S32         mAutocompleteSelectedIdx;
+    S32         mAutocompleteScrollOffset;
+    LLRect      mAutocompleteRect;
+    std::vector<AutocompleteItem> mAutocompleteItems;
     bool mUseDefaultFontSize;
     U32         mKeywordsGeneration;
     S32         mLastQueuedTextGeneration;
