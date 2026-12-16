@@ -484,11 +484,16 @@ public:
 
     bool postBuild() override;
     void onOpen(const LLSD& key) override;
+    void setFocus(bool b) override;
     void tabOpen(LLFloater* opened_floater, bool from_click) override;
     void removeFloater(LLFloater* floaterp) override;
     bool handleKeyHere(KEY key, MASK mask) override;
 
     static LLMultiScriptEditor* getHostInstance();
     static LLFloater* openScript(const std::string& name, const LLSD& key, bool focus = true);
+
+private:
+    void onTabTearOff(LLPanel* panel, S32 screen_x, S32 screen_y);
+    static LLHandle<LLMultiScriptEditor> sLastFocusedHost;
 };
 

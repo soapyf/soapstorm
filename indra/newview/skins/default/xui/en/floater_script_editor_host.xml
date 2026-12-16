@@ -6,9 +6,9 @@
  min_height="350"
  min_width="450"
  name="script_editor_host"
- reuse_instance="true"
+ reuse_instance="false"
  save_rect="true"
- single_instance="true"
+ single_instance="false"
  title="Script Editor"
  width="820">
     <tab_container
@@ -18,6 +18,7 @@
      layout="topleft"
      left="2"
      name="Preview Tabs"
+     tab_allow_rearrange="true"
      tab_position="top"
      top="0"
      width="816" />

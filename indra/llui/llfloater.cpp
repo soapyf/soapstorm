@@ -833,7 +833,7 @@ void LLFloater::closeFloater(bool app_quitting)
         {
             // <FS:Zi> UI Sounds connection
             // make_ui_sound("UISndWindowClose");
-            if (getName() == "script_floater")
+            if (getName() == "script_floater" || getName() == "script_editor_host")
             {
                 make_ui_sound("UISndScriptFloaterClose");
             }

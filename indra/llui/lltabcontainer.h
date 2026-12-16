@@ -276,6 +276,8 @@ public:
     typedef boost::signals2::signal<void(S32, LLPanel*)> tab_rearrange_signal_t;
     boost::signals2::connection setRearrangeCallback(const tab_rearrange_signal_t::slot_type& cb);
 // [/SL:KB]
+    typedef boost::signals2::signal<void(LLPanel*, S32, S32)> tab_tear_off_signal_t;
+    boost::signals2::connection setTearOffCallback(const tab_tear_off_signal_t::slot_type& cb);
     // <FS:minerjr> [FIRE-36603] - LLTabContainer - Add button label to the tool tip when too long
     // Try to add the label tool tip if the label is truncated.
     bool addLabelToolTip(LLTabTuple* tuple);
@@ -306,6 +308,7 @@ private:
 
     void updateMaxScrollPos();
     void commitHoveredButton(S32 x, S32 y);
+    bool isTabDraggedOut(S32 x, S32 y) const;
 
     // updates tab button images given the tuple, tab position and the corresponding params
     void update_images(LLTabTuple* tuple, TabParams params, LLTabContainer::TabPosition pos);
@@ -323,6 +326,13 @@ private:
     bool                            mAllowRearrange;
     tab_rearrange_signal_t*         mRearrangeSignal;
 // [/SL:KB]
+    tab_tear_off_signal_t*          mTabTearOffSignal;
+    bool                            mDraggingTab;
+    bool                            mDraggingTornOff;
+    S32                             mDragStartX;
+    S32                             mDragStartY;
+    S32                             mDragCurrentX;
+    S32                             mDragCurrentY;
 
     bool                            mScrolled;
     LLFrameTimer                    mScrollTimer;
