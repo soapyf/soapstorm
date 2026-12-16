@@ -48,6 +48,7 @@ public:
     void    draw() override;
     bool    postBuild() override;
     bool    handleMouseDown(S32 x, S32 y, MASK mask) override;
+    bool    handleDoubleClick(S32 x, S32 y, MASK mask) override;
     bool    handleMouseUp(S32 x, S32 y, MASK mask) override;
     bool    handleMiddleMouseDown(S32 x, S32 y, MASK mask) override;
     bool    handleMiddleMouseUp(S32 x, S32 y, MASK mask) override;
@@ -102,9 +103,27 @@ private:
         Building,
         Inserting
     };
+    struct FoldRegion
+    {
+        S32  start_line;
+        S32  end_line;
+        bool collapsed;
+    };
+
     void    drawLineNumbers();
     void    drawIndentGuides();
+    void    drawFoldPlaceholders();
     void    drawMinimap();
+    void    updateFoldRegions();
+    void    rebuildHiddenLines();
+    bool    toggleFoldAtLine(S32 doc_line_num);
+    bool    unfoldContainingPos(S32 doc_pos);
+    S32     getFoldRegionIndex(S32 start_line) const;
+    S32     getFoldLineAtPos(S32 x, S32 y) const;
+    S32     getLogicalLineFromDocIndex(S32 doc_pos) const;
+    LLRect  getFoldPillRect(S32 visible_line_idx) const;
+    bool    isDocLineHidden(S32 doc_line_num) const override;
+    S32     getExtraBottomPadding() const override;
     void    applyBracketColorization(segment_vec_t& seg_list,
                                      const LLWString& text,
                                      const LLKeywords::segment_ops_t& ops,
@@ -147,6 +166,10 @@ private:
     S32         mBoxEndLine;
     S32         mBoxEndCol;
     std::vector<S32> mBoxPerLineCols;
+    std::vector<FoldRegion> mFoldRegions;
+    std::vector<bool> mHiddenDocLines;
+    S32         mFoldTextGeneration;
+    S32         mHoveredFoldLine;
     bool mUseDefaultFontSize;
     U32         mKeywordsGeneration;
     S32         mLastQueuedTextGeneration;

@@ -218,7 +218,8 @@ private:
 
 // <FS:Ansariel> FIRE-23047: Increase width of line number column
 //const S32 UI_TEXTEDITOR_LINE_NUMBER_MARGIN = 32;
-const S32   UI_TEXTEDITOR_LINE_NUMBER_MARGIN = 40;
+const S32   UI_TEXTEDITOR_LINE_NUMBER_MARGIN = 52;
+const S32   FOLD_GUTTER_WIDTH = 14;
 
 static LLDefaultChildRegistry::Register<LLScriptEditor> r("script_editor");
 
@@ -239,6 +240,8 @@ LLScriptEditor::LLScriptEditor(const Params& p)
     mBoxStartCol(0),
     mBoxEndLine(0),
     mBoxEndCol(0),
+    mFoldTextGeneration(-1),
+    mHoveredFoldLine(-1),
     mUseDefaultFontSize(p.default_font_size),
     mLuauLanguage(false),
     mKeywordsGeneration(0),
@@ -295,6 +298,8 @@ bool LLScriptEditor::postBuild()
 
 void LLScriptEditor::draw()
 {
+    unfoldContainingPos(mCursorPos);
+
     {
         // pad clipping rectangle so that cursor can draw at full width
         // when at left edge of mVisibleTextRect
@@ -305,6 +310,7 @@ void LLScriptEditor::draw()
 
     LLTextBase::draw();
     drawIndentGuides();
+    drawFoldPlaceholders();
     drawLineNumbers();
     if (mShowMinimap)
     {
@@ -367,7 +373,7 @@ void LLScriptEditor::drawLineNumbers()
                 getFont()->render(
                                  ltext, // string to draw
                                  0, // begin offset
-                                 UI_TEXTEDITOR_LINE_NUMBER_MARGIN - 2, // x
+                                 UI_TEXTEDITOR_LINE_NUMBER_MARGIN - FOLD_GUTTER_WIDTH - 2, // x
                                  (F32)line_bottom, // y
                                  fg_color,
                                  LLFontGL::RIGHT, // horizontal alignment
@@ -375,7 +381,36 @@ void LLScriptEditor::drawLineNumbers()
                                  style,
                                  LLFontGL::NO_SHADOW,
                                  S32_MAX, // max chars
-                                 UI_TEXTEDITOR_LINE_NUMBER_MARGIN - 2); // max pixels
+                                 UI_TEXTEDITOR_LINE_NUMBER_MARGIN - FOLD_GUTTER_WIDTH - 2); // max pixels
+
+                const S32 fold_idx = getFoldRegionIndex(line.mLineNum);
+                if (fold_idx >= 0)
+                {
+                    const bool is_collapsed = mFoldRegions[fold_idx].collapsed;
+                    const bool is_hovered = (mHoveredFoldLine == line.mLineNum);
+                    const S32 line_top = line.mRect.mTop - scrolled_view_rect.mBottom + mVisibleTextRect.mBottom;
+                    const S32 cy = (line_top + line_bottom) / 2;
+                    const S32 cx = UI_TEXTEDITOR_LINE_NUMBER_MARGIN - (FOLD_GUTTER_WIDTH / 2) - 1;
+                    LLColor4 chev_color = (is_collapsed || is_hovered) ? mCursorColor.get() : mReadOnlyFgColor.get();
+                    chev_color.mV[VALPHA] *= ((is_collapsed || is_hovered) ? 0.95f : 0.65f) * getCurrentTransparency();
+                    gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+                    if (is_collapsed)
+                    {
+                        // Right-pointing triangle (>)
+                        gl_triangle_2d(cx - 2, cy + 4,
+                                       cx - 2, cy - 4,
+                                       cx + 3, cy,
+                                       chev_color, true);
+                    }
+                    else
+                    {
+                        // Downward-pointing triangle (v)
+                        gl_triangle_2d(cx - 4, cy + 2,
+                                       cx + 4, cy + 2,
+                                       cx, cy - 3,
+                                       chev_color, true);
+                    }
+                }
                 last_line_num = line.mLineNum;
             }
         }
@@ -445,6 +480,8 @@ void LLScriptEditor::loadKeywords(const std::string& filename,
 
 void LLScriptEditor::updateSegments()
 {
+    updateFoldRegions();
+
     if (getKeywords().isLoaded() && mParseOnTheFly)
     {
         LL_PROFILE_ZONE_SCOPED;
@@ -768,6 +805,412 @@ void LLScriptEditor::applyBracketColorization(segment_vec_t& seg_list,
     }
 
     seg_list.swap(new_segments);
+}
+
+void LLScriptEditor::updateFoldRegions()
+{
+    const S32 text_gen = getTextGeneration();
+    if (text_gen == mFoldTextGeneration)
+    {
+        return;
+    }
+    mFoldTextGeneration = text_gen;
+
+    std::vector<S32> prev_collapsed_lines;
+    for (const FoldRegion& r : mFoldRegions)
+    {
+        if (r.collapsed)
+        {
+            prev_collapsed_lines.push_back(r.start_line);
+        }
+    }
+    std::sort(prev_collapsed_lines.begin(), prev_collapsed_lines.end());
+
+    mFoldRegions.clear();
+    const LLWString& text = getWText();
+    const S32 len = (S32)text.size();
+
+    struct OpenBrace
+    {
+        S32 line;
+    };
+    std::vector<OpenBrace> stack;
+    S32 cur_line = 0;
+    bool in_line_comment = false;
+    bool in_block_comment = false;
+    bool in_string = false;
+
+    for (S32 i = 0; i < len; ++i)
+    {
+        const llwchar ch = text[i];
+        if (ch == L'\n')
+        {
+            ++cur_line;
+            in_line_comment = false;
+            continue;
+        }
+        if (in_line_comment)
+        {
+            continue;
+        }
+        if (in_block_comment)
+        {
+            if (ch == L'*' && i + 1 < len && text[i + 1] == L'/')
+            {
+                in_block_comment = false;
+                ++i;
+            }
+            continue;
+        }
+        if (in_string)
+        {
+            if (ch == L'\\')
+            {
+                ++i;
+            }
+            else if (ch == L'"')
+            {
+                in_string = false;
+            }
+            continue;
+        }
+
+        if (ch == L'"')
+        {
+            in_string = true;
+        }
+        else if (ch == L'/' && i + 1 < len)
+        {
+            if (text[i + 1] == L'/')
+            {
+                in_line_comment = true;
+                ++i;
+            }
+            else if (text[i + 1] == L'*')
+            {
+                in_block_comment = true;
+                ++i;
+            }
+        }
+        else if (ch == L'{')
+        {
+            stack.push_back({cur_line});
+        }
+        else if (ch == L'}')
+        {
+            if (!stack.empty())
+            {
+                const S32 start_line = stack.back().line;
+                stack.pop_back();
+                if (cur_line > start_line)
+                {
+                    const bool was_collapsed = std::binary_search(prev_collapsed_lines.begin(), prev_collapsed_lines.end(), start_line);
+                    // Keep outermost fold if multiple braces open on the same line
+                    bool duplicate_start = false;
+                    for (FoldRegion& existing : mFoldRegions)
+                    {
+                        if (existing.start_line == start_line)
+                        {
+                            existing.end_line = llmax(existing.end_line, cur_line);
+                            duplicate_start = true;
+                            break;
+                        }
+                    }
+                    if (!duplicate_start)
+                    {
+                        mFoldRegions.push_back({start_line, cur_line, was_collapsed});
+                    }
+                }
+            }
+        }
+    }
+
+    std::sort(mFoldRegions.begin(), mFoldRegions.end(), [](const FoldRegion& a, const FoldRegion& b) {
+        return a.start_line < b.start_line;
+    });
+
+    rebuildHiddenLines();
+}
+
+void LLScriptEditor::rebuildHiddenLines()
+{
+    mHiddenDocLines.clear();
+    S32 max_end_line = -1;
+    for (const FoldRegion& r : mFoldRegions)
+    {
+        if (r.collapsed && r.end_line > max_end_line)
+        {
+            max_end_line = r.end_line;
+        }
+    }
+    if (max_end_line < 0)
+    {
+        return;
+    }
+    mHiddenDocLines.assign(max_end_line + 1, false);
+    for (const FoldRegion& r : mFoldRegions)
+    {
+        if (r.collapsed)
+        {
+            for (S32 line = r.start_line + 1; line <= r.end_line; ++line)
+            {
+                mHiddenDocLines[line] = true;
+            }
+        }
+    }
+}
+
+bool LLScriptEditor::isDocLineHidden(S32 doc_line_num) const
+{
+    if (doc_line_num < 0 || doc_line_num >= (S32)mHiddenDocLines.size())
+    {
+        return false;
+    }
+    return mHiddenDocLines[doc_line_num];
+}
+
+S32 LLScriptEditor::getFoldRegionIndex(S32 start_line) const
+{
+    auto it = std::lower_bound(mFoldRegions.begin(), mFoldRegions.end(), start_line, [](const FoldRegion& r, S32 line) {
+        return r.start_line < line;
+    });
+    if (it != mFoldRegions.end() && it->start_line == start_line)
+    {
+        return (S32)(it - mFoldRegions.begin());
+    }
+    return -1;
+}
+
+S32 LLScriptEditor::getFoldLineAtPos(S32 x, S32 y) const
+{
+    if (mLineInfoList.empty() || y < mVisibleTextRect.mBottom || y > mVisibleTextRect.mTop)
+    {
+        return -1;
+    }
+
+    const LLRect scrolled_view_rect = getVisibleDocumentRect();
+    const S32 ty = mVisibleTextRect.mBottom - scrolled_view_rect.mBottom;
+
+    if (mShowLineNumbers &&
+        x >= (UI_TEXTEDITOR_LINE_NUMBER_MARGIN - FOLD_GUTTER_WIDTH - 4) &&
+        x <= (UI_TEXTEDITOR_LINE_NUMBER_MARGIN + 2))
+    {
+        S32 best_line = -1;
+        S32 best_dist = S32_MAX;
+        for (S32 i = 0; i < (S32)mLineInfoList.size(); ++i)
+        {
+            const line_info& line = mLineInfoList[i];
+            const S32 rect_top = line.mRect.mTop + ty;
+            const S32 rect_bottom = line.mRect.mBottom + ty;
+            if (rect_bottom > mVisibleTextRect.mTop)
+            {
+                continue;
+            }
+            if (rect_top < mVisibleTextRect.mBottom)
+            {
+                break;
+            }
+            if (y <= (rect_top + 2) && y >= (rect_bottom - 2))
+            {
+                const S32 dist = llabs(y - ((rect_top + rect_bottom) / 2));
+                if (dist < best_dist)
+                {
+                    best_dist = dist;
+                    best_line = line.mLineNum;
+                }
+            }
+        }
+        if (best_line >= 0 && getFoldRegionIndex(best_line) >= 0)
+        {
+            return best_line;
+        }
+    }
+
+    if (!mHiddenDocLines.empty())
+    {
+        for (S32 i = 0; i < (S32)mLineInfoList.size(); ++i)
+        {
+            const LLRect pill = getFoldPillRect(i);
+            if (!pill.isEmpty() && pill.pointInRect(x, y))
+            {
+                return mLineInfoList[i].mLineNum;
+            }
+        }
+    }
+
+    return -1;
+}
+
+bool LLScriptEditor::toggleFoldAtLine(S32 doc_line_num)
+{
+    const S32 idx = getFoldRegionIndex(doc_line_num);
+    if (idx < 0)
+    {
+        return false;
+    }
+
+    LLScrollbar* vbar = mScroller ? mScroller->getScrollbar(LLScrollContainer::VERTICAL) : nullptr;
+    const S32 saved_doc_pos = vbar ? vbar->getDocPos() : 0;
+
+    mFoldRegions[idx].collapsed = !mFoldRegions[idx].collapsed;
+    rebuildHiddenLines();
+    needsReflow(0);
+    reflow();
+
+    if (vbar)
+    {
+        vbar->setDocPos(llclamp(saved_doc_pos, 0, vbar->getDocPosMax()));
+        const S32 first_line = getFirstVisibleLine();
+        if (first_line >= 0 && first_line < (S32)mLineInfoList.size())
+        {
+            mScrollIndex = mLineInfoList[first_line].mDocIndexStart;
+        }
+    }
+    return true;
+}
+
+S32 LLScriptEditor::getExtraBottomPadding() const
+{
+    if (mHiddenDocLines.empty() || !getFont())
+    {
+        return 0;
+    }
+    S32 hidden_count = 0;
+    for (bool hidden : mHiddenDocLines)
+    {
+        if (hidden)
+        {
+            ++hidden_count;
+        }
+    }
+    if (hidden_count <= 0)
+    {
+        return 0;
+    }
+    static LLUICachedControl<S32> font_line_spacing_adjustment("FSFontLineSpacingAdjustment", 0);
+    const S32 line_h = ll_round((F32)getFont()->getLineHeight() * mLineSpacingMult) + mLineSpacingPixels + font_line_spacing_adjustment;
+    return hidden_count * llmax(1, line_h);
+}
+
+S32 LLScriptEditor::getLogicalLineFromDocIndex(S32 doc_pos) const
+{
+    const LLWString& text = getWText();
+    const S32 limit = llclamp(doc_pos, 0, (S32)text.size());
+    S32 line = 0;
+    for (S32 i = 0; i < limit; ++i)
+    {
+        if (text[i] == L'\n')
+        {
+            ++line;
+        }
+    }
+    return line;
+}
+
+bool LLScriptEditor::unfoldContainingPos(S32 doc_pos)
+{
+    if (mHiddenDocLines.empty())
+    {
+        return false;
+    }
+    const S32 doc_line = getLogicalLineFromDocIndex(doc_pos);
+    if (!isDocLineHidden(doc_line))
+    {
+        return false;
+    }
+    bool changed = false;
+    for (FoldRegion& r : mFoldRegions)
+    {
+        if (r.collapsed && doc_line > r.start_line && doc_line <= r.end_line)
+        {
+            r.collapsed = false;
+            changed = true;
+        }
+    }
+    if (changed)
+    {
+        rebuildHiddenLines();
+        needsReflow(0);
+    }
+    return changed;
+}
+
+LLRect LLScriptEditor::getFoldPillRect(S32 visible_line_idx) const
+{
+    if (visible_line_idx < 0 || visible_line_idx >= (S32)mLineInfoList.size() || !getFont())
+    {
+        return LLRect::null;
+    }
+    const line_info& line = mLineInfoList[visible_line_idx];
+    const S32 fold_idx = getFoldRegionIndex(line.mLineNum);
+    if (fold_idx < 0 || !mFoldRegions[fold_idx].collapsed)
+    {
+        return LLRect::null;
+    }
+
+    const LLRect content_display_rect = getVisibleDocumentRect();
+    const S32 tx = mVisibleTextRect.mLeft - content_display_rect.mLeft;
+    const S32 ty = mVisibleTextRect.mBottom - content_display_rect.mBottom;
+    const S32 x_start = static_cast<S32>(llround(getXForLineCol(visible_line_idx, getLineLength(visible_line_idx)))) + tx + 5;
+    const S32 pill_w = 24;
+    const S32 rect_top = line.mRect.mTop + ty - 1;
+    const S32 rect_bottom = line.mRect.mBottom + ty + 1;
+    if (rect_top <= rect_bottom)
+    {
+        return LLRect::null;
+    }
+    return LLRect(x_start, rect_top, x_start + pill_w, rect_bottom);
+}
+
+void LLScriptEditor::drawFoldPlaceholders()
+{
+    if (mHiddenDocLines.empty() || mLineInfoList.empty() || !getFont())
+    {
+        return;
+    }
+
+    const F32 alpha = getCurrentTransparency();
+    LLRect clip_rect = mVisibleTextRect;
+    if (mShowMinimap)
+    {
+        clip_rect.mRight = llmin(clip_rect.mRight, getMinimapRect().mLeft);
+    }
+    if (clip_rect.getWidth() <= 0 || clip_rect.getHeight() <= 0)
+    {
+        return;
+    }
+
+    LLGLSUIDefault gls_ui;
+    LLLocalClipRect clip(clip_rect);
+    const LLColor4 bg_color(0.28f, 0.28f, 0.30f, 0.75f * alpha);
+    const LLColor4 border_color(0.55f, 0.55f, 0.58f, 0.85f * alpha);
+    const LLColor4 text_color = mFgColor.get() % alpha;
+    static const LLWString sEllipsis = utf8str_to_wstring("...");
+
+    for (S32 i = 0; i < (S32)mLineInfoList.size(); ++i)
+    {
+        const LLRect pill = getFoldPillRect(i);
+        if (pill.isEmpty() || pill.mBottom > clip_rect.mTop || pill.mTop < clip_rect.mBottom)
+        {
+            continue;
+        }
+
+        gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+        gl_rect_2d(pill, bg_color, true);
+        gl_rect_2d(pill, border_color, false);
+
+        getFont()->render(sEllipsis,
+                          0,
+                          (F32)pill.getCenterX(),
+                          (F32)pill.mBottom,
+                          text_color,
+                          LLFontGL::HCENTER,
+                          LLFontGL::BOTTOM,
+                          LLFontGL::NORMAL,
+                          LLFontGL::NO_SHADOW,
+                          S32_MAX,
+                          pill.getWidth());
+    }
 }
 
 void LLScriptEditor::drawIndentGuides()
@@ -1344,6 +1787,11 @@ void LLScriptEditor::drawMinimap()
 bool LLScriptEditor::handleMouseDown(S32 x, S32 y, MASK mask)
 {
     clearBoxSelection();
+    const S32 fold_line = getFoldLineAtPos(x, y);
+    if (fold_line >= 0 && toggleFoldAtLine(fold_line))
+    {
+        return true;
+    }
     if (mShowMinimap && getMinimapRect().pointInRect(x, y))
     {
         if (hasTabStop())
@@ -1356,6 +1804,16 @@ bool LLScriptEditor::handleMouseDown(S32 x, S32 y, MASK mask)
         return true;
     }
     return LLTextEditor::handleMouseDown(x, y, mask);
+}
+
+bool LLScriptEditor::handleDoubleClick(S32 x, S32 y, MASK mask)
+{
+    const S32 fold_line = getFoldLineAtPos(x, y);
+    if (fold_line >= 0 && toggleFoldAtLine(fold_line))
+    {
+        return true;
+    }
+    return LLTextEditor::handleDoubleClick(x, y, mask);
 }
 
 bool LLScriptEditor::handleMouseUp(S32 x, S32 y, MASK mask)
@@ -1455,6 +1913,12 @@ bool LLScriptEditor::handleHover(S32 x, S32 y, MASK mask)
             mCursorBlinkTimer.reset();
         }
         getWindow()->setCursor(UI_CURSOR_IBEAM);
+        return true;
+    }
+    mHoveredFoldLine = getFoldLineAtPos(x, y);
+    if (mHoveredFoldLine >= 0)
+    {
+        getWindow()->setCursor(UI_CURSOR_HAND);
         return true;
     }
     if (mShowMinimap && getMinimapRect().pointInRect(x, y))

@@ -715,6 +715,8 @@ protected:
     void                            clearSegments();
     void                            createDefaultSegment();
     virtual void                    updateSegments();
+    virtual bool                    isDocLineHidden(S32 doc_line_num) const { return false; }
+    virtual S32                     getExtraBottomPadding() const { return 0; }
     void                            insertSegment(LLTextSegmentPtr segment_to_insert);
     const LLStyle::Params&          getStyleParams();
 
