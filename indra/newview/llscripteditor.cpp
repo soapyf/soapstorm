@@ -242,6 +242,7 @@ LLScriptEditor::LLScriptEditor(const Params& p)
     mBoxEndCol(0),
     mFoldTextGeneration(-1),
     mHoveredFoldLine(-1),
+    mAutoClosePos(-1),
     mUseDefaultFontSize(p.default_font_size),
     mLuauLanguage(false),
     mKeywordsGeneration(0),
@@ -1832,6 +1833,78 @@ bool LLScriptEditor::handleKeyHere(KEY key, MASK mask)
         }
     }
 
+    if (key == KEY_BACKSPACE && mask == MASK_NONE && !mReadOnly && !mHasBoxSelection && !hasSelection())
+    {
+        const LLWString& text = getWText();
+        const S32 text_len = (S32)text.size();
+        if (mCursorPos > 0 && mCursorPos < text_len)
+        {
+            const llwchar prev_ch = text[mCursorPos - 1];
+            const llwchar next_ch = text[mCursorPos];
+            const bool is_empty_pair = (prev_ch == L'(' && next_ch == L')') ||
+                                       (prev_ch == L'{' && next_ch == L'}') ||
+                                       (prev_ch == L'[' && next_ch == L']') ||
+                                       (prev_ch == L'"' && next_ch == L'"');
+            if (is_empty_pair)
+            {
+                mSelectionStart = mCursorPos - 1;
+                mSelectionEnd = mCursorPos + 1;
+                LLTextEditor::insertText(LLWString());
+                mAutoClosePos = -1;
+                return true;
+            }
+        }
+    }
+
+    if (key == KEY_RETURN && mask == MASK_NONE && !mReadOnly && !mHasBoxSelection)
+    {
+        const LLWString& text = getWText();
+        const S32 text_len = (S32)text.size();
+        const S32 sel_start = hasSelection() ? llclamp(llmin(mSelectionStart, mSelectionEnd), 0, text_len) : llclamp(mCursorPos, 0, text_len);
+        const S32 sel_end = hasSelection() ? llclamp(llmax(mSelectionStart, mSelectionEnd), 0, text_len) : sel_start;
+
+        S32 line_start = sel_start;
+        while (line_start > 0 && text[line_start - 1] != L'\n')
+        {
+            --line_start;
+        }
+        LLWString indent_ws;
+        for (S32 p = line_start; p < sel_start && (text[p] == L' ' || text[p] == L'\t'); ++p)
+        {
+            indent_ws.push_back(text[p]);
+        }
+
+        S32 check_before = sel_start - 1;
+        while (check_before >= line_start && (text[check_before] == L' ' || text[check_before] == L'\t'))
+        {
+            --check_before;
+        }
+        const bool has_open_brace = (check_before >= line_start && text[check_before] == L'{');
+
+        S32 check_after = sel_end;
+        while (check_after < text_len && (text[check_after] == L' ' || text[check_after] == L'\t'))
+        {
+            ++check_after;
+        }
+        const bool has_close_brace = (has_open_brace && check_after < text_len && text[check_after] == L'}');
+
+        if (has_close_brace)
+        {
+            LLWString ins = L"\n" + indent_ws + L"    \n" + indent_ws;
+            LLTextEditor::insertText(ins);
+            setCursorPos(sel_start + 1 + (S32)indent_ws.size() + 4);
+            mAutoClosePos = -1;
+            return true;
+        }
+        if (has_open_brace || !indent_ws.empty())
+        {
+            LLWString ins = L"\n" + indent_ws + (has_open_brace ? L"    " : L"");
+            LLTextEditor::insertText(ins);
+            mAutoClosePos = -1;
+            return true;
+        }
+    }
+
     if (key == KEY_F1 && mask == MASK_NONE)
     {
         if (LLScriptEdCore* parent = getParentByType<LLScriptEdCore>(); parent != nullptr)
@@ -2178,6 +2251,104 @@ bool LLScriptEditor::handleUnicodeCharHere(llwchar uni_char)
         replaceBoxSelection(LLWString(1, uni_char), false, false);
         return true;
     }
+
+    if (!mReadOnly && !mHasBoxSelection)
+    {
+        const LLWString& text = getWText();
+        const S32 text_len = (S32)text.size();
+
+        auto get_closing = [](llwchar ch) -> llwchar
+        {
+            switch (ch)
+            {
+                case L'(': return L')';
+                case L'{': return L'}';
+                case L'[': return L']';
+                case L'"': return L'"';
+                default:   return 0;
+            }
+        };
+
+        const llwchar close_ch = get_closing(uni_char);
+        if (close_ch != 0)
+        {
+            if (hasSelection())
+            {
+                const S32 sel_start = llclamp(llmin(mSelectionStart, mSelectionEnd), 0, text_len);
+                const S32 sel_end = llclamp(llmax(mSelectionStart, mSelectionEnd), 0, text_len);
+                LLWString wrapped;
+                wrapped.reserve((sel_end - sel_start) + 2);
+                wrapped.push_back(uni_char);
+                wrapped.append(text, sel_start, sel_end - sel_start);
+                wrapped.push_back(close_ch);
+                LLTextEditor::insertText(wrapped);
+                mSelectionStart = sel_start + 1;
+                mSelectionEnd = sel_end + 1;
+                setCursorPos(mSelectionEnd);
+                mAutoClosePos = -1;
+                return true;
+            }
+
+            if (uni_char == L'"' && mCursorPos < text_len && text[mCursorPos] == L'"')
+            {
+                setCursorPos(mCursorPos + 1);
+                mAutoClosePos = -1;
+                return true;
+            }
+
+            const llwchar next_ch = (mCursorPos < text_len) ? text[mCursorPos] : L'\n';
+            const bool next_ok = LLStringOps::isSpace(next_ch) || next_ch == L')' || next_ch == L'}' || next_ch == L']' || next_ch == L';' || next_ch == L',';
+            bool quote_even = true;
+            if (uni_char == L'"')
+            {
+                S32 quote_count = 0;
+                S32 p = mCursorPos;
+                while (p > 0 && text[p - 1] != L'\n')
+                {
+                    --p;
+                    if (text[p] == L'"' && (p == 0 || text[p - 1] != L'\\'))
+                    {
+                        ++quote_count;
+                    }
+                }
+                quote_even = ((quote_count % 2) == 0);
+            }
+
+            if (next_ok && quote_even)
+            {
+                const S32 insert_at = mCursorPos;
+                LLWString pair_str;
+                pair_str.push_back(uni_char);
+                pair_str.push_back(close_ch);
+                LLTextEditor::insertText(pair_str);
+                setCursorPos(insert_at + 1);
+                mAutoClosePos = insert_at + 1;
+                return true;
+            }
+        }
+        else if ((uni_char == L')' || uni_char == L'}' || uni_char == L']') &&
+                 !hasSelection() &&
+                 mAutoClosePos == mCursorPos &&
+                 mCursorPos < text_len &&
+                 text[mCursorPos] == uni_char)
+        {
+            setCursorPos(mCursorPos + 1);
+            mAutoClosePos = -1;
+            return true;
+        }
+        else if (mAutoClosePos >= 0)
+        {
+            if (mCursorPos <= mAutoClosePos)
+            {
+                ++mAutoClosePos;
+            }
+            else
+            {
+                mAutoClosePos = -1;
+            }
+        }
+    }
+
     return LLTextEditor::handleUnicodeCharHere(uni_char);
 }
 

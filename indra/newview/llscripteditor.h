@@ -172,6 +172,7 @@ private:
     std::vector<bool> mHiddenDocLines;
     S32         mFoldTextGeneration;
     S32         mHoveredFoldLine;
+    S32         mAutoClosePos;
     bool mUseDefaultFontSize;
     U32         mKeywordsGeneration;
     S32         mLastQueuedTextGeneration;
