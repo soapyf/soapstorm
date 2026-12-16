@@ -1435,6 +1435,7 @@ void LLScriptEditor::drawParameterHint()
     paren_depth = 0;
     S32 bracket_depth = 0;
     S32 angle_depth = 0;
+    S32 active_bracket_pos = -1;
     in_string = false;
     llwchar prev_non_ws = L'(';
     for (S32 p = open_paren_pos + 1; p < cursor; ++p)
@@ -1468,11 +1469,19 @@ void LLScriptEditor::drawParameterHint()
         }
         else if (ch == L'[')
         {
+            if (paren_depth == 0 && bracket_depth == 0)
+            {
+                active_bracket_pos = p;
+            }
             ++bracket_depth;
         }
         else if (ch == L']')
         {
             if (bracket_depth > 0) --bracket_depth;
+            if (paren_depth == 0 && bracket_depth == 0)
+            {
+                active_bracket_pos = -1;
+            }
         }
         else if (ch == L'<')
         {
@@ -1534,6 +1543,169 @@ void LLScriptEditor::drawParameterHint()
                 sig = sig.substr(0, nl);
             }
             break;
+        }
+    }
+
+    // Rule-aware parameter hints inside [...] for llSet/Get*PrimitiveParams*
+    if (active_bracket_pos >= 0 && bracket_depth > 0)
+    {
+        const std::string fn_utf8 = wstring_to_utf8str(func_name);
+        const bool is_set_prim = (fn_utf8 == "llSetPrimitiveParams" ||
+                                  fn_utf8 == "llSetLinkPrimitiveParams" ||
+                                  fn_utf8 == "llSetLinkPrimitiveParamsFast");
+        const bool is_get_prim = (fn_utf8 == "llGetPrimitiveParams" ||
+                                  fn_utf8 == "llGetLinkPrimitiveParams");
+        if (is_set_prim || is_get_prim)
+        {
+            struct PrimRuleDef
+            {
+                const char* name;
+                std::vector<const char*> set_params;
+                std::vector<const char*> get_params;
+            };
+            static const std::vector<PrimRuleDef> sPrimRules = {
+                {"PRIM_COLOR",                  {"integer face", "vector color", "float alpha"}, {"integer face"}},
+                {"PRIM_TEXTURE",                {"integer face", "string texture", "vector repeats", "vector offsets", "float rotation"}, {"integer face"}},
+                {"PRIM_SIZE",                   {"vector size"}, {}},
+                {"PRIM_POSITION",               {"vector pos"}, {}},
+                {"PRIM_POS_LOCAL",              {"vector pos"}, {}},
+                {"PRIM_ROTATION",               {"rotation rot"}, {}},
+                {"PRIM_ROT_LOCAL",              {"rotation rot"}, {}},
+                {"PRIM_LINK_TARGET",            {"integer link"}, {"integer link"}},
+                {"PRIM_FULLBRIGHT",             {"integer face", "integer boolean"}, {"integer face"}},
+                {"PRIM_GLOW",                   {"integer face", "float intensity"}, {"integer face"}},
+                {"PRIM_BUMP_SHINY",             {"integer face", "integer shiny", "integer bump"}, {"integer face"}},
+                {"PRIM_ALPHA_MODE",             {"integer face", "integer mode", "integer cutoff"}, {"integer face"}},
+                {"PRIM_NORMAL",                 {"integer face", "string texture", "vector repeats", "vector offsets", "float rotation"}, {"integer face"}},
+                {"PRIM_SPECULAR",               {"integer face", "string texture", "vector repeats", "vector offsets", "float rotation", "vector color", "integer glossiness", "integer environment"}, {"integer face"}},
+                {"PRIM_RENDER_MATERIAL",        {"integer face", "string material"}, {"integer face"}},
+                {"PRIM_GLTF_BASE_COLOR",        {"integer face", "string texture", "vector repeats", "vector offsets", "float rotation", "vector color", "float alpha", "integer alpha_mode", "float alpha_cutoff", "integer double_sided"}, {"integer face"}},
+                {"PRIM_GLTF_NORMAL",            {"integer face", "string texture", "vector repeats", "vector offsets", "float rotation"}, {"integer face"}},
+                {"PRIM_GLTF_METALLIC_ROUGHNESS",{"integer face", "string texture", "vector repeats", "vector offsets", "float rotation", "float metallic", "float roughness"}, {"integer face"}},
+                {"PRIM_GLTF_EMISSIVE",          {"integer face", "string texture", "vector repeats", "vector offsets", "float rotation", "vector color"}, {"integer face"}},
+                {"PRIM_MATERIAL",               {"integer material"}, {}},
+                {"PRIM_PHYSICS",                {"integer boolean"}, {}},
+                {"PRIM_TEMP_ON_REZ",            {"integer boolean"}, {}},
+                {"PRIM_PHANTOM",                {"integer boolean"}, {}},
+                {"PRIM_FLEXIBLE",               {"integer boolean", "integer softness", "float gravity", "float friction", "float wind", "float tension", "vector force"}, {}},
+                {"PRIM_TEXGEN",                 {"integer face", "integer mode"}, {"integer face"}},
+                {"PRIM_POINT_LIGHT",            {"integer boolean", "vector color", "float intensity", "float radius", "float falloff"}, {}},
+                {"PRIM_OMEGA",                  {"vector axis", "float spinrate", "float gain"}, {}},
+                {"PRIM_SLICE",                  {"vector slice"}, {}},
+                {"PRIM_PHYSICS_SHAPE_TYPE",     {"integer type"}, {}},
+                {"PRIM_NAME",                   {"string name"}, {}},
+                {"PRIM_DESC",                   {"string desc"}, {}},
+                {"PRIM_TEXT",                   {"string text", "vector color", "float alpha"}, {}},
+                {"PRIM_ALLOW_UNSIT",            {"integer boolean"}, {}},
+                {"PRIM_SCRIPTED_SIT_ONLY",      {"integer boolean"}, {}},
+                {"PRIM_SIT_TARGET",             {"integer active", "vector offset", "rotation rot"}, {}},
+                {"PRIM_PROJECTOR",              {"string texture", "float fov", "float focus", "float ambiance"}, {}},
+                {"PRIM_REFLECTION_PROBE",       {"integer enabled", "float ambiance", "integer level"}, {}},
+                {"PRIM_HEALTH",                 {"float health"}, {}},
+                {"PRIM_DAMAGE",                 {"float damage", "integer type"}, {}},
+                {"PRIM_TYPE",                   {"integer type", "..."}, {}}
+            };
+
+            auto find_rule = [&](const std::string& token) -> const PrimRuleDef*
+            {
+                for (const PrimRuleDef& r : sPrimRules)
+                {
+                    if (token == r.name) return &r;
+                }
+                return nullptr;
+            };
+
+            // Extract top-level comma-separated elements inside [...] up to cursor
+            std::vector<std::string> elems;
+            std::string cur_elem;
+            S32 pd = 0, bd = 0, ad = 0;
+            bool ins = false;
+            llwchar prev_c = L'[';
+            for (S32 p = active_bracket_pos + 1; p < cursor; ++p)
+            {
+                const llwchar ch = text[p];
+                if (ins)
+                {
+                    cur_elem.push_back((char)ch);
+                    if (ch == L'\\') { if (p + 1 < cursor) cur_elem.push_back((char)text[++p]); }
+                    else if (ch == L'"') { ins = false; prev_c = L'"'; }
+                    continue;
+                }
+                if (ch == L'"') { ins = true; cur_elem.push_back('"'); continue; }
+                if (ch == L'(') ++pd;
+                else if (ch == L')' && pd > 0) --pd;
+                else if (ch == L'[') ++bd;
+                else if (ch == L']' && bd > 0) --bd;
+                else if (ch == L'<')
+                {
+                    if (prev_c == L'[' || prev_c == L',' || prev_c == L'=' || prev_c == L'(') ++ad;
+                }
+                else if (ch == L'>' && ad > 0) --ad;
+                else if (ch == L',' && pd == 0 && bd == 0 && ad == 0)
+                {
+                    LLStringUtil::trim(cur_elem);
+                    elems.push_back(cur_elem);
+                    cur_elem.clear();
+                    prev_c = L',';
+                    continue;
+                }
+                if (ch <= 0x7F) cur_elem.push_back((char)ch);
+                if (ch != L' ' && ch != L'\t' && ch != L'\n' && ch != L'\r') prev_c = ch;
+            }
+            LLStringUtil::trim(cur_elem);
+            elems.push_back(cur_elem);
+
+            const PrimRuleDef* active_rule = nullptr;
+            S32 rule_arg_idx = 0;
+            S32 remaining = 0;
+            for (size_t e = 0; e + 1 < elems.size(); ++e)
+            {
+                if (remaining == 0)
+                {
+                    active_rule = find_rule(elems[e]);
+                    if (active_rule)
+                    {
+                        const auto& plist = is_set_prim ? active_rule->set_params : active_rule->get_params;
+                        remaining = (S32)plist.size();
+                        rule_arg_idx = 0;
+                        if (remaining == 0)
+                        {
+                            active_rule = nullptr;
+                        }
+                    }
+                }
+                else
+                {
+                    --remaining;
+                    ++rule_arg_idx;
+                    if (remaining == 0)
+                    {
+                        active_rule = nullptr;
+                    }
+                }
+            }
+
+            if (active_rule)
+            {
+                const auto& plist = is_set_prim ? active_rule->set_params : active_rule->get_params;
+                if (rule_arg_idx < (S32)plist.size())
+                {
+                    std::string rule_sig = std::string(active_rule->name) + "(";
+                    for (size_t i = 0; i < plist.size(); ++i)
+                    {
+                        if (i > 0) rule_sig += ", ";
+                        rule_sig += plist[i];
+                    }
+                    rule_sig += ")";
+                    sig = utf8str_to_wstring(rule_sig);
+                    active_param = rule_arg_idx;
+                }
+            }
+            else
+            {
+                sig = utf8str_to_wstring(std::string(fn_utf8) + "(PRIM_* rule, ...)");
+                active_param = 0;
+            }
         }
     }
 
