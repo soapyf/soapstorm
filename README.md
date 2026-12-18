@@ -9,7 +9,7 @@
 > [!IMPORTANT]
 > **Looking for official Firestorm?**  
 > This is a personal fork for experimenting and prototyping custom features, not an official Firestorm release. Download official builds from the [Firestorm Website](https://www.firestormviewer.org/choose-your-platform/).
-
+---
 > [!NOTE]
 > **Windows Antivirus / VirusTotal Note:** Soapstorm uses [Velopack](https://velopack.io) for differential updates. Some AV scanners (notably Bitdefender-based engines) may flag Velopack's unsigned Rust `ExecutionStub.exe` as a generic false positive—this is a known upstream Velopack issue ([velopack/velopack#1059](https://github.com/velopack/velopack/issues/1059)), while the viewer executable itself is clean.
 ---
