@@ -56,6 +56,9 @@ See the platform build guides in [`doc/`](doc/): [Windows](doc/building_windows.
 - **Upstream:** Derived from [Firestorm Viewer](https://github.com/FirestormViewer/phoenix-firestorm) and Linden Lab's [Second Life Viewer](https://github.com/secondlife/viewer). All upstream contributor commits are preserved in the git history.
 - **License:** [GNU Lesser General Public License (LGPL)](doc/LGPL-license.txt) · Guided by Linden Lab's [TPV Policy](https://secondlife.com/corporate/third-party-viewers) & [Code of Conduct](https://github.com/secondlife/viewer?tab=coc-ov-file).
 
+> [!NOTE]
+> **Windows Antivirus / VirusTotal Note:** Soapstorm uses [Velopack](https://velopack.io) for differential updates. Some AV scanners (notably Bitdefender-based engines) may flag Velopack's unsigned Rust `ExecutionStub.exe` as a generic false positive—this is a known upstream Velopack issue ([velopack/velopack#1059](https://github.com/velopack/velopack/issues/1059)), while the viewer executable itself is clean.
+
 ---
 
 ## Code Signing Policy
