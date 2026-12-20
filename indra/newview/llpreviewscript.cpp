@@ -4197,6 +4197,31 @@ void SSTMultiScriptEditor::removeFloater(LLFloater* floaterp)
     }
 }
 
+bool SSTMultiScriptEditor::canClose()
+{
+    bool can_close = true;
+    auto check_container = [&can_close](LLTabContainer* container)
+    {
+        if (!container)
+        {
+            return;
+        }
+        for (S32 i = 0; i < container->getTabCount(); ++i)
+        {
+            if (LLFloater* floater = dynamic_cast<LLFloater*>(container->getPanelByIndex(i)))
+            {
+                if (!floater->canClose())
+                {
+                    can_close = false;
+                }
+            }
+        }
+    };
+    check_container(mTabContainer);
+    check_container(mSecondaryTabContainer);
+    return can_close;
+}
+
 bool SSTMultiScriptEditor::closeAllFloaters()
 {
     if (mSecondaryTabContainer)

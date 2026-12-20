@@ -495,6 +495,7 @@ public:
     void showFloater(LLFloater* floaterp, LLTabContainer::eInsertionPoint insertion_point = LLTabContainer::END) override;
     bool selectFloater(LLFloater* floaterp) override;
     void removeFloater(LLFloater* floaterp) override;
+    bool canClose() override;
     bool closeAllFloaters() override;
     void updateFloaterTitle(LLFloater* floaterp) override;
     bool handleKeyHere(KEY key, MASK mask) override;
