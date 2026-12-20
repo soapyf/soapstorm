@@ -119,13 +119,13 @@ void LLDebugView::init()
     const S32 ss_stats_left = r.mRight + 10;
     const S32 ss_stats_top = r.mTop;
     r.set(ss_stats_left, ss_stats_top, ss_stats_left + 700, ss_stats_top - 100);
-    SSStatsView::Params ssp;
+    SSTStatsView::Params ssp;
     ssp.name("gSSStatsView");
     ssp.rect(r);
     ssp.follows.flags(FOLLOWS_TOP|FOLLOWS_LEFT);
     ssp.visible(false);
     ssp.mouse_opaque(false);
-    gSSStatsView = LLUICtrlFactory::create<SSStatsView>(ssp);
+    gSSStatsView = LLUICtrlFactory::create<SSTStatsView>(ssp);
     addChild(gSSStatsView);
     // </SS:Nexii>
 }

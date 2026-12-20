@@ -28,7 +28,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-SSObjectFacts::SSObjectFacts()
+SSTObjectFacts::SSTObjectFacts()
 :   mCreationDate(0),
     mUpdateFlags(0),
     mBaseMask(0),
@@ -68,7 +68,7 @@ namespace
         F64 mPathfindingAt = 0.0;      // when the linkset sweep last completed for this region
         bool mPathfindingInFlight = false;
 
-        std::unordered_map<LLUUID, SSObjectFacts> mKnown;
+        std::unordered_map<LLUUID, SSTObjectFacts> mKnown;
         std::unordered_set<LLUUID> mQueued;
         std::deque<Pending>        mQueue;
 
@@ -92,7 +92,7 @@ namespace
 
     bool ssSelectProbeOn()
     {
-        static LLCachedControl<bool> on(gSavedSettings, "SSObjectFactsProbe", true);
+        static LLCachedControl<bool> on(gSavedSettings, "SSTObjectFactsProbe", true);
         return on;
     }
 
@@ -109,13 +109,13 @@ namespace
     }
 
     // The record for an object, created empty on first touch. Returns NULL only when the region is holding as many as it will.
-    SSObjectFacts* ssFactsRecord(RegionFacts& rf, const LLUUID& object_id)
+    SSTObjectFacts* ssFactsRecord(RegionFacts& rf, const LLUUID& object_id)
     {
         auto found = rf.mKnown.find(object_id);
         if (found != rf.mKnown.end()) return &found->second;
         if (rf.mKnown.size() >= SS_OBJFACTS_MAX_KNOWN) return NULL;
 
-        SSObjectFacts& facts = rf.mKnown[object_id];
+        SSTObjectFacts& facts = rf.mKnown[object_id];
         facts.mObjectID = object_id;
         return &facts;
     }
@@ -175,7 +175,7 @@ namespace
 
             const LLPathfindingLinkset* linkset = dynamic_cast<const LLPathfindingLinkset*>(objectp.get());
 
-            SSObjectFacts* facts = ssFactsRecord(*rf, objectp->getUUID());
+            SSTObjectFacts* facts = ssFactsRecord(*rf, objectp->getUUID());
             if (!facts) break;
 
             // Name, description, owner and location come free with the sweep for every linkset in the region - the same fields the select probe pays a message each for. They are only written where the sweep actually has something, so a later ObjectProperties reply is never overwritten with less.
@@ -203,12 +203,12 @@ namespace
     }
 }
 
-boost::signals2::connection ssObjectFactsAddListener(const ss_object_facts_signal_t::slot_type& cb)
+boost::signals2::connection sstObjectFactsAddListener(const ss_object_facts_signal_t::slot_type& cb)
 {
     return sSignal.connect(cb);
 }
 
-bool ssObjectFactsGet(U64 region_handle, const LLUUID& object_id, SSObjectFacts& out)
+bool sstObjectFactsGet(U64 region_handle, const LLUUID& object_id, SSTObjectFacts& out)
 {
     RegionFacts* rf = ssFactsState(region_handle, false);
     if (!rf) return false;
@@ -220,16 +220,16 @@ bool ssObjectFactsGet(U64 region_handle, const LLUUID& object_id, SSObjectFacts&
     return true;
 }
 
-bool ssObjectFactsResolve(LLViewerObject* objectp, SSObjectFacts& out)
+bool sstObjectFactsResolve(LLViewerObject* objectp, SSTObjectFacts& out)
 {
-    out = SSObjectFacts();
+    out = SSTObjectFacts();
     if (!objectp) return false;
 
     LLViewerRegion* regionp = objectp->getRegion();
     const U64 handle = regionp ? regionp->getHandle() : 0;
 
     // The cached half first, so the live half overwrites it rather than the other way round. Position in particular: the pathfinding sweep's copy was true when the sweep ran and the object's own is true now.
-    if (handle) ssObjectFactsGet(handle, objectp->getID(), out);
+    if (handle) sstObjectFactsGet(handle, objectp->getID(), out);
 
     out.mObjectID    = objectp->getID();
     out.mUpdateFlags = objectp->getFlags();
@@ -240,7 +240,7 @@ bool ssObjectFactsResolve(LLViewerObject* objectp, SSObjectFacts& out)
     return true;
 }
 
-bool ssObjectFactsShouldSkip(const LLViewerObject* objectp)
+bool sstObjectFactsShouldSkip(const LLViewerObject* objectp)
 {
     if (!objectp || objectp->isDead())
     {
@@ -255,20 +255,20 @@ bool ssObjectFactsShouldSkip(const LLViewerObject* objectp)
         || !objectp->getAngularVelocity().isExactlyZero();
 }
 
-void ssObjectFactsRequestFor(LLViewerObject* objectp, bool urgent, ss_objfacts_filter_t still_wanted)
+void sstObjectFactsRequestFor(LLViewerObject* objectp, bool urgent, ss_objfacts_filter_t still_wanted)
 {
-    if (ssObjectFactsShouldSkip(objectp)) return;
-    ssObjectFactsRequest(objectp->getRegion(), objectp->getLocalID(), objectp->getID(), urgent, still_wanted);
+    if (sstObjectFactsShouldSkip(objectp)) return;
+    sstObjectFactsRequest(objectp->getRegion(), objectp->getLocalID(), objectp->getID(), urgent, still_wanted);
 }
 
-void ssObjectFactsSeedGroup(U64 region_handle, const LLUUID& object_id, const LLUUID& group_id)
+void sstObjectFactsSeedGroup(U64 region_handle, const LLUUID& object_id, const LLUUID& group_id)
 {
     if (object_id.isNull()) return;
 
     RegionFacts* rf = ssFactsState(region_handle, true);
     if (!rf) return;
 
-    SSObjectFacts* facts = ssFactsRecord(*rf, object_id);
+    SSTObjectFacts* facts = ssFactsRecord(*rf, object_id);
     if (!facts) return;
 
     // Marked as answered even when the group is null, because "set to no group" is the answer for most objects and is exactly what stops them being asked about again on every future visit.
@@ -276,7 +276,7 @@ void ssObjectFactsSeedGroup(U64 region_handle, const LLUUID& object_id, const LL
     facts->mHave   |= SS_OBJFACTS_PROPERTIES;
 }
 
-bool ssObjectFactsWouldQueue(U64 region_handle, const LLUUID& object_id)
+bool sstObjectFactsWouldQueue(U64 region_handle, const LLUUID& object_id)
 {
     if (object_id.isNull() || !ssSelectProbeOn()) return false;
 
@@ -289,7 +289,7 @@ bool ssObjectFactsWouldQueue(U64 region_handle, const LLUUID& object_id)
     return rf->mQueued.find(object_id) == rf->mQueued.end();
 }
 
-void ssObjectFactsRequest(LLViewerRegion* regionp, U32 local_id, const LLUUID& object_id,
+void sstObjectFactsRequest(LLViewerRegion* regionp, U32 local_id, const LLUUID& object_id,
                           bool urgent, ss_objfacts_filter_t still_wanted)
 {
     if (!regionp || !local_id || object_id.isNull() || !ssSelectProbeOn()) return;
@@ -303,7 +303,7 @@ void ssObjectFactsRequest(LLViewerRegion* regionp, U32 local_id, const LLUUID& o
 
     if (!rf->mQueued.insert(object_id).second) return;
 
-    static LLCachedControl<U32> budget(gSavedSettings, "SSObjectFactsBudget", 5000);
+    static LLCachedControl<U32> budget(gSavedSettings, "SSTObjectFactsBudget", 5000);
     if (!urgent && (size_t)rf->mAsked + rf->mQueue.size() >= (size_t)(U32)budget)
     {
         rf->mQueued.erase(object_id);
@@ -319,9 +319,9 @@ void ssObjectFactsRequest(LLViewerRegion* regionp, U32 local_id, const LLUUID& o
     else        rf->mQueue.push_back(p);
 }
 
-void ssObjectFactsRequestPathfinding(LLViewerRegion* regionp)
+void sstObjectFactsRequestPathfinding(LLViewerRegion* regionp)
 {
-    static LLCachedControl<bool> on(gSavedSettings, "SSObjectFactsPathfinding", true);
+    static LLCachedControl<bool> on(gSavedSettings, "SSTObjectFactsPathfinding", true);
     if (!on || !regionp) return;
 
     // The capability is only ever resolved for the region the agent is standing in (LLPathfindingManager::getCurrentRegion), so asking on behalf of a neighbour would silently return the agent region's table under the neighbour's handle - which would be worse than no answer.
@@ -344,7 +344,7 @@ void ssObjectFactsRequestPathfinding(LLViewerRegion* regionp)
         });
 }
 
-bool ssObjectFactsNoteProperties(const LLUUID& object_id, const LLUUID& owner_id, const LLUUID& group_id,
+bool sstObjectFactsNoteProperties(const LLUUID& object_id, const LLUUID& owner_id, const LLUUID& group_id,
                                  const LLUUID& creator_id, U64 creation_date,
                                  U32 base_mask, U32 owner_mask, U32 group_mask, U32 everyone_mask, U32 next_owner_mask,
                                  const std::string& name, const std::string& description)
@@ -364,7 +364,7 @@ bool ssObjectFactsNoteProperties(const LLUUID& object_id, const LLUUID& owner_id
     rf->mQueued.erase(object_id);
     ++rf->mAnswered;
 
-    SSObjectFacts* facts = ssFactsRecord(*rf, object_id);
+    SSTObjectFacts* facts = ssFactsRecord(*rf, object_id);
     if (!facts) return true;
 
     facts->mOwnerID       = owner_id;
@@ -384,13 +384,13 @@ bool ssObjectFactsNoteProperties(const LLUUID& object_id, const LLUUID& owner_id
     return true;
 }
 
-void ssObjectFactsTick()
+void sstObjectFactsTick()
 {
     const F64 now = (F64)LLTimer::getElapsedSeconds();
 
     // The pathfinding sweep is region-wide for one request and needs nothing queued, so it runs on its own schedule and outside the select probe's enable flag.
     {
-        static LLCachedControl<U32> refresh_secs(gSavedSettings, "SSObjectFactsPathfindingRefreshSecs", 600);
+        static LLCachedControl<U32> refresh_secs(gSavedSettings, "SSTObjectFactsPathfindingRefreshSecs", 600);
         LLViewerRegion* agent_region = gAgent.getRegion();
         if (agent_region)
         {
@@ -398,7 +398,7 @@ void ssObjectFactsTick()
             const bool never = !rf || rf->mPathfindingAt <= 0.0;
             if (never || (now - rf->mPathfindingAt) > (F64)(U32)refresh_secs)
             {
-                ssObjectFactsRequestPathfinding(agent_region);
+                sstObjectFactsRequestPathfinding(agent_region);
             }
         }
     }
@@ -412,9 +412,9 @@ void ssObjectFactsTick()
         return;
     }
 
-    static LLCachedControl<F32> packets_per_sec(gSavedSettings, "SSObjectFactsPacketsPerSec", 2.f);
-    static LLCachedControl<U32> outstanding_cap(gSavedSettings, "SSObjectFactsOutstanding", 2000);
-    static LLCachedControl<U32> delay_secs(gSavedSettings, "SSObjectFactsDelaySecs", 25);
+    static LLCachedControl<F32> packets_per_sec(gSavedSettings, "SSTObjectFactsPacketsPerSec", 2.f);
+    static LLCachedControl<U32> outstanding_cap(gSavedSettings, "SSTObjectFactsOutstanding", 2000);
+    static LLCachedControl<U32> delay_secs(gSavedSettings, "SSTObjectFactsDelaySecs", 25);
 
     if (sLastTick <= 0.0)
     {
@@ -434,7 +434,7 @@ void ssObjectFactsTick()
             it = LLWorld::getInstance()->getRegionFromHandle(it->first) ? std::next(it) : sRegions.erase(it);
         }
 
-        // Requests whose region has gone, and - once the map has grown past several times the in-flight ceiling, which means answers are not coming back at all - everything. The queued mark is released with the request rather than left behind: an id that stays marked is one ssObjectFactsRequest will refuse to queue again, so abandoning a request without releasing it would make the viewer permanently silent about that object for the rest of the session.
+        // Requests whose region has gone, and - once the map has grown past several times the in-flight ceiling, which means answers are not coming back at all - everything. The queued mark is released with the request rather than left behind: an id that stays marked is one sstObjectFactsRequest will refuse to queue again, so abandoning a request without releasing it would make the viewer permanently silent about that object for the rest of the session.
         const bool drop_all = sAwaiting.size() > (size_t)(U32)outstanding_cap * 4;
         for (auto await = sAwaiting.begin(); await != sAwaiting.end(); )
         {
@@ -494,7 +494,7 @@ void ssObjectFactsTick()
             // Skip physical or moving objects even if queued from a static/cached snapshot.
             if (LLViewerObject* live = gObjectList.findObject(p.mObjectID))
             {
-                if (ssObjectFactsShouldSkip(live))
+                if (sstObjectFactsShouldSkip(live))
                 {
                     rf.mQueued.erase(p.mObjectID);
                     ++rf.mWithdrawn;
@@ -523,12 +523,12 @@ void ssObjectFactsTick()
     }
 }
 
-void ssObjectFactsForget(U64 handle)
+void sstObjectFactsForget(U64 handle)
 {
     sRegions.erase(handle);
 }
 
-void ssObjectFactsCounts(U32& known, U32& asked, U32& answered, U32& waiting, U32& withdrawn, U32& navmesh_known)
+void sstObjectFactsCounts(U32& known, U32& asked, U32& answered, U32& waiting, U32& withdrawn, U32& navmesh_known)
 {
     asked    = sSent;
     answered = sAnswered;
@@ -547,10 +547,10 @@ void ssObjectFactsCounts(U32& known, U32& asked, U32& answered, U32& waiting, U3
     }
 }
 
-std::string ssObjectFactsMetricsString()
+std::string sstObjectFactsMetricsString()
 {
     U32 known = 0, asked = 0, answered = 0, waiting = 0, withdrawn = 0, navmesh = 0;
-    ssObjectFactsCounts(known, asked, answered, waiting, withdrawn, navmesh);
+    sstObjectFactsCounts(known, asked, answered, waiting, withdrawn, navmesh);
 
     return llformat("objects: %u known, %u asked, %u answered, %u waiting, %u withdrawn, %u navmesh-permanent",
                     known, asked, answered, waiting, withdrawn, navmesh);

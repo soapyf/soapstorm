@@ -27,15 +27,15 @@
 namespace
 {
     // A region can hold 30,000 records. Samples are only read once, at exit, so this bounds a session that never leaves rather than trading away accuracy. Reaching it is reported rather than silently truncating the distribution.
-    const size_t SSROCP_MAX_SAMPLES = 50000;
+    const size_t SSTROCP_MAX_SAMPLES = 50000;
 
     struct RegionMeasure
     {
         std::string             mName;
         LLTimer                 mClock;             // real time, NOT LLFrameTimer: probes arrive from the network many times per frame and a frame-quantised clock collapses them onto one timestamp
         U32                     mCachedEntries{0};
-        ESSROCProbeSource       mSource{SSROCP_SRC_SLC};
-        U32                     mOutcomes[SSROCP_OUTCOME_COUNT]{0, 0, 0};
+        ESSROCProbeSource       mSource{SSTROCP_SRC_SLC};
+        U32                     mOutcomes[SSTROCP_OUTCOME_COUNT]{0, 0, 0};
         U32                     mProbeEvents{0};    // every probe that arrived, including re-probes of the same object
         U32                     mFullUpdates{0};
         bool                    mReported{false};
@@ -49,7 +49,7 @@ namespace
 
     bool measuring()
     {
-        static LLCachedControl<bool> on(gSavedSettings, "SSROCProbeMeasure", false);
+        static LLCachedControl<bool> on(gSavedSettings, "SSTROCProbeMeasure", false);
         return on;
     }
 
@@ -76,7 +76,7 @@ namespace
     }
 }
 
-void ssROCProbeNoteRegionLoad(LLViewerRegion* regionp, U32 cached_entries, ESSROCProbeSource source)
+void sstROCProbeNoteRegionLoad(LLViewerRegion* regionp, U32 cached_entries, ESSROCProbeSource source)
 {
     if (!regionp || !measuring()) return;
 
@@ -86,7 +86,7 @@ void ssROCProbeNoteRegionLoad(LLViewerRegion* regionp, U32 cached_entries, ESSRO
     m.mName          = regionp->getName();
     m.mCachedEntries = cached_entries;
     m.mSource        = source;
-    for (U32 i = 0; i < SSROCP_OUTCOME_COUNT; ++i) m.mOutcomes[i] = 0;
+    for (U32 i = 0; i < SSTROCP_OUTCOME_COUNT; ++i) m.mOutcomes[i] = 0;
     m.mProbeEvents   = 0;
     m.mFullUpdates   = 0;
     m.mReported      = false;
@@ -95,11 +95,11 @@ void ssROCProbeNoteRegionLoad(LLViewerRegion* regionp, U32 cached_entries, ESSRO
     m.mProbeMs.clear();
     m.mClock.reset();
 
-    LL_INFOS("SSROCProbe") << "measuring \"" << m.mName << "\": " << cached_entries << " entries at arrival, from "
-                           << (source == SSROCP_SRC_ROC ? "the region object cache" : "the stock .slc") << LL_ENDL;
+    LL_INFOS("SSTROCProbe") << "measuring \"" << m.mName << "\": " << cached_entries << " entries at arrival, from "
+                           << (source == SSTROCP_SRC_ROC ? "the region object cache" : "the stock .slc") << LL_ENDL;
 }
 
-void ssROCProbeNoteProbe(LLViewerRegion* regionp, U32 local_id, ESSROCProbeOutcome outcome)
+void sstROCProbeNoteProbe(LLViewerRegion* regionp, U32 local_id, ESSROCProbeOutcome outcome)
 {
     if (!regionp || !measuring()) return;
 
@@ -109,12 +109,12 @@ void ssROCProbeNoteProbe(LLViewerRegion* regionp, U32 local_id, ESSROCProbeOutco
 
     RegionMeasure& m = it->second;
     ++m.mProbeEvents;
-    if (outcome < SSROCP_OUTCOME_COUNT) ++m.mOutcomes[outcome];
+    if (outcome < SSTROCP_OUTCOME_COUNT) ++m.mOutcomes[outcome];
 
     // Coverage is about objects, not messages. A re-probe of an id already seen is a real event and is counted as one, but it covers nothing new, so it must not advance the coverage curve.
     if (!m.mProbedIds.insert(local_id).second) return;
 
-    if (m.mProbeMs.size() < SSROCP_MAX_SAMPLES)
+    if (m.mProbeMs.size() < SSTROCP_MAX_SAMPLES)
     {
         m.mProbeMs.push_back((U32)((F32)m.mClock.getElapsedTimeF32() * 1000.f));
     }
@@ -124,7 +124,7 @@ void ssROCProbeNoteProbe(LLViewerRegion* regionp, U32 local_id, ESSROCProbeOutco
     }
 }
 
-void ssROCProbeNoteFullUpdate(LLViewerRegion* regionp)
+void sstROCProbeNoteFullUpdate(LLViewerRegion* regionp)
 {
     if (!regionp || !measuring()) return;
 
@@ -134,7 +134,7 @@ void ssROCProbeNoteFullUpdate(LLViewerRegion* regionp)
     ++it->second.mFullUpdates;
 }
 
-void ssROCProbeReport(LLViewerRegion* regionp)
+void sstROCProbeReport(LLViewerRegion* regionp)
 {
     if (!regionp || !measuring()) return;
 
@@ -153,31 +153,31 @@ void ssROCProbeReport(LLViewerRegion* regionp)
     const F32 secs = (F32)m.mClock.getElapsedTimeF32();
     const U32 coverage_pct = m.mCachedEntries ? (U32)(100.f * (F32)distinct / (F32)m.mCachedEntries) : 0;
 
-    LL_INFOS("SSROCProbe") << "==== probe flood, \"" << m.mName << "\" after " << (S32)secs << "s ====" << LL_ENDL;
-    LL_INFOS("SSROCProbe") << "  entries at arrival         " << m.mCachedEntries
-                           << "  (from " << (m.mSource == SSROCP_SRC_ROC ? "the region object cache" : "the stock .slc") << ")" << LL_ENDL;
-    LL_INFOS("SSROCProbe") << "  probes arrived             " << m.mProbeEvents
+    LL_INFOS("SSTROCProbe") << "==== probe flood, \"" << m.mName << "\" after " << (S32)secs << "s ====" << LL_ENDL;
+    LL_INFOS("SSTROCProbe") << "  entries at arrival         " << m.mCachedEntries
+                           << "  (from " << (m.mSource == SSTROCP_SRC_ROC ? "the region object cache" : "the stock .slc") << ")" << LL_ENDL;
+    LL_INFOS("SSTROCProbe") << "  probes arrived             " << m.mProbeEvents
                            << "  (" << distinct << " distinct objects, " << (m.mProbeEvents - distinct) << " re-probes)" << LL_ENDL;
-    LL_INFOS("SSROCProbe") << "    cache answered           " << m.mOutcomes[SSROCP_HIT] << LL_ENDL;
-    LL_INFOS("SSROCProbe") << "    probed but copy stale    " << m.mOutcomes[SSROCP_CRC_MISS]
+    LL_INFOS("SSTROCProbe") << "    cache answered           " << m.mOutcomes[SSTROCP_HIT] << LL_ENDL;
+    LL_INFOS("SSTROCProbe") << "    probed but copy stale    " << m.mOutcomes[SSTROCP_CRC_MISS]
                            << "   (the simulator DID probe - do not read these as a gap in the flood)" << LL_ENDL;
-    LL_INFOS("SSROCProbe") << "    never heard of it        " << m.mOutcomes[SSROCP_TOTAL_MISS] << LL_ENDL;
-    LL_INFOS("SSROCProbe") << "  sent whole instead         " << m.mFullUpdates << LL_ENDL;
+    LL_INFOS("SSTROCProbe") << "    never heard of it        " << m.mOutcomes[SSTROCP_TOTAL_MISS] << LL_ENDL;
+    LL_INFOS("SSTROCProbe") << "  sent whole instead         " << m.mFullUpdates << LL_ENDL;
 
     // The coverage lines are the ones the gate turns on, so they say plainly what they are a fraction OF. On the ROC arm the denominator is ROC's accumulated record set rather than the .slc, which is a larger and differently-shaped population - a coverage number from that arm is not comparable with one from the control arm and must not be quoted as a simulator measurement.
-    if (m.mSource == SSROCP_SRC_ROC)
+    if (m.mSource == SSTROCP_SRC_ROC)
     {
-        LL_INFOS("SSROCProbe") << "  coverage                   " << coverage_pct
-                               << "% of the ROC record set - NOT comparable with the SSROCEnabled=0 control arm" << LL_ENDL;
+        LL_INFOS("SSTROCProbe") << "  coverage                   " << coverage_pct
+                               << "% of the ROC record set - NOT comparable with the SSTROCEnabled=0 control arm" << LL_ENDL;
     }
     else
     {
-        LL_INFOS("SSROCProbe") << "  coverage                   " << coverage_pct << "% of the .slc entries" << LL_ENDL;
+        LL_INFOS("SSTROCProbe") << "  coverage                   " << coverage_pct << "% of the .slc entries" << LL_ENDL;
     }
 
     if (!sorted.empty())
     {
-        LL_INFOS("SSROCProbe") << "  first sighting of each object, ms since arrival:  first " << sorted.front()
+        LL_INFOS("SSTROCProbe") << "  first sighting of each object, ms since arrival:  first " << sorted.front()
                                << "  p50 " << percentile(sorted, 0.50f)
                                << "  p90 " << percentile(sorted, 0.90f)
                                << "  p99 " << percentile(sorted, 0.99f)
@@ -186,17 +186,17 @@ void ssROCProbeReport(LLViewerRegion* regionp)
         U32 to50 = 0, to90 = 0;
         const bool got50 = msToCoverage(sorted, m.mCachedEntries, 0.50f, to50);
         const bool got90 = msToCoverage(sorted, m.mCachedEntries, 0.90f, to90);
-        LL_INFOS("SSROCProbe") << "  time to cover half         " << (got50 ? std::to_string(to50) + " ms" : std::string("never reached")) << LL_ENDL;
-        LL_INFOS("SSROCProbe") << "  time to cover 90%          " << (got90 ? std::to_string(to90) + " ms" : std::string("never reached")) << LL_ENDL;
+        LL_INFOS("SSTROCProbe") << "  time to cover half         " << (got50 ? std::to_string(to50) + " ms" : std::string("never reached")) << LL_ENDL;
+        LL_INFOS("SSTROCProbe") << "  time to cover 90%          " << (got90 ? std::to_string(to90) + " ms" : std::string("never reached")) << LL_ENDL;
     }
 
     if (m.mSampleCapHit)
     {
-        LL_INFOS("SSROCProbe") << "  NOTE: hit the " << (U32)SSROCP_MAX_SAMPLES << " sample cap, so the timing lines describe the first objects only" << LL_ENDL;
+        LL_INFOS("SSTROCProbe") << "  NOTE: hit the " << (U32)SSTROCP_MAX_SAMPLES << " sample cap, so the timing lines describe the first objects only" << LL_ENDL;
     }
 
     // Named rather than quietly skipped: the phase spec also asks for an in-frustum versus behind-camera split. A probe arrives before decodeBoundingInfo has run for a fresh entry, so at the only moment this hook sees it there is no position to test, and testing later would measure where the object ended up rather than where it was when the probe landed. It needs its own hook further down the rez path and is not attempted here.
-    LL_INFOS("SSROCProbe") << "  (in-frustum vs behind-camera split not measured - see the note in ssrocprobe.cpp)" << LL_ENDL;
+    LL_INFOS("SSTROCProbe") << "  (in-frustum vs behind-camera split not measured - see the note in ssrocprobe.cpp)" << LL_ENDL;
 
     // The samples have been consumed, and a travelling session would otherwise carry every probe timestamp of every region it ever entered. The summary counters stay so a second call is still a no-op.
     m.mProbeMs.clear();
@@ -204,7 +204,7 @@ void ssROCProbeReport(LLViewerRegion* regionp)
     m.mProbedIds.clear();
 }
 
-bool ssROCProbeCurrent(U32& out_entries, U32& out_distinct, U32& out_events, U32& out_full, F32& out_secs, bool& out_roc_denominator)
+bool sstROCProbeCurrent(U32& out_entries, U32& out_distinct, U32& out_events, U32& out_full, F32& out_secs, bool& out_roc_denominator)
 {
     out_entries = out_distinct = out_events = out_full = 0;
     out_secs = 0.f;
@@ -223,7 +223,7 @@ bool ssROCProbeCurrent(U32& out_entries, U32& out_distinct, U32& out_events, U32
     out_events          = it->second.mProbeEvents;
     out_full            = it->second.mFullUpdates;
     out_secs            = (F32)it->second.mClock.getElapsedTimeF32();
-    out_roc_denominator = (it->second.mSource == SSROCP_SRC_ROC);
+    out_roc_denominator = (it->second.mSource == SSTROCP_SRC_ROC);
     return true;
 }
 // </SS:Nexii>

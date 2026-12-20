@@ -66,16 +66,16 @@ namespace
     public:
         U64 allocatedBytes() const override
         {
-            if (!SSBC7Store::instanceExists() || !SSBC7Store::instance().isInitialized()) return 0;
-            return SSBC7Store::instance().allocatedBytes();
+            if (!SSTBC7Store::instanceExists() || !SSTBC7Store::instance().isInitialized()) return 0;
+            return SSTBC7Store::instance().allocatedBytes();
         }
         U64 budgetBytes() const override
         {
-            if (!SSBC7Store::instanceExists() || !SSBC7Store::instance().isInitialized()) return 0;
-            return SSBC7Store::instance().budgetBytes();
+            if (!SSTBC7Store::instanceExists() || !SSTBC7Store::instance().isInitialized()) return 0;
+            return SSTBC7Store::instance().budgetBytes();
         }
         const char* tierName() const override { return ssBudgetTierName(SSBUDGET_TIER_BC7); }
-        bool isReadOnly() const override { return SSBC7Store::instanceExists() && SSBC7Store::instance().isReadOnly(); }
+        bool isReadOnly() const override { return SSTBC7Store::instanceExists() && SSTBC7Store::instance().isReadOnly(); }
         std::string metricsLine() const override
         {
             const U64 used = allocatedBytes();
@@ -102,7 +102,7 @@ namespace
         const char* tierName() const override { return ssBudgetTierName(SSBUDGET_TIER_ASSETS); }
         bool isReadOnly() const override
         {
-            SSStrataStore* strata = SSStrataStore::live(SSSTRATA_TENANT_ASSETS);
+            SSTStrataStore* strata = SSTStrataStore::live(SSTSTRATA_TENANT_ASSETS);
             return strata ? strata->isReadOnly() : (LLAppViewer::instance() && LLAppViewer::instance()->isSecondInstance());
         }
         std::string metricsLine() const override
@@ -120,12 +120,12 @@ namespace
     public:
         U64 allocatedBytes() const override
         {
-            if (!SSROCStore::instanceExists()) return 0;   // the region cache does not come up until the first region, which is always post-login, so zero here is the normal state at startup rather than a fault
-            return SSROCStore::instance().diskBytesUsed();
+            if (!SSTROCStore::instanceExists()) return 0;   // the region cache does not come up until the first region, which is always post-login, so zero here is the normal state at startup rather than a fault
+            return SSTROCStore::instance().diskBytesUsed();
         }
         U64 budgetBytes() const override
         {
-            static LLCachedControl<U32> roc_mb(gSavedSettings, "SSROCDiskBudgetMB", 2048);
+            static LLCachedControl<U32> roc_mb(gSavedSettings, "SSTROCDiskBudgetMB", 2048);
             return (U64)(U32)roc_mb * 1024ull * 1024ull;
         }
         const char* tierName() const override { return ssBudgetTierName(SSBUDGET_TIER_ROC); }
@@ -158,19 +158,19 @@ namespace
 bool ssBudgetEnforced()
 {
     // Read live rather than latched, so the owner can turn the total on and off within one session while watching what it does. It ships OFF: turning it on will delete data that currently survives indefinitely, and that has to be a stated decision rather than something an upgrade did on its own.
-    static LLCachedControl<bool> enforce(gSavedSettings, "SSStrataBudgetEnforce", false);
+    static LLCachedControl<bool> enforce(gSavedSettings, "SSTStrataBudgetEnforce", false);
     return enforce;
 }
 
 SSBudgetPlan ssBudgetCurrentPlan()
 {
-    // Every share the arbiter divides, gathered in one place. LLCachedControl rather than getU32 because this is reached from SSBC7Store::budgetBytes, which an eviction pass calls per tick - a settings map lookup per call would be the one thing that made a budget check expensive.
+    // Every share the arbiter divides, gathered in one place. LLCachedControl rather than getU32 because this is reached from SSTBC7Store::budgetBytes, which an eviction pass calls per tick - a settings map lookup per call would be the one thing that made a budget check expensive.
     static LLCachedControl<U32>  total_mb(gSavedSettings, "CacheSize", 16384);
-    static LLCachedControl<U32>  bc7_pct(gSavedSettings, "SSSqueezeCachePercent", 50);
-    static LLCachedControl<U32>  bc7_abs_mb(gSavedSettings, "SSBC7CacheSize", 2048);
-    static LLCachedControl<U32>  assets_pct(gSavedSettings, "SSStrataAssetCachePercent", 25);
+    static LLCachedControl<U32>  bc7_pct(gSavedSettings, "SSTSqueezeCachePercent", 50);
+    static LLCachedControl<U32>  bc7_abs_mb(gSavedSettings, "SSTBC7CacheSize", 2048);
+    static LLCachedControl<U32>  assets_pct(gSavedSettings, "SSTStrataAssetCachePercent", 25);
     static LLCachedControl<U32>  assets_abs_mb(gSavedSettings, "FSDiskCacheSize", 16384);
-    static LLCachedControl<U32>  roc_mb(gSavedSettings, "SSROCDiskBudgetMB", 2048);
+    static LLCachedControl<U32>  roc_mb(gSavedSettings, "SSTROCDiskBudgetMB", 2048);
 
     SSBudgetInputs in;
     in.mTotalMB = total_mb;
@@ -180,7 +180,7 @@ SSBudgetPlan ssBudgetCurrentPlan()
 
     in.mTiers[SSBUDGET_TIER_BC7].mPercent       = bc7_pct;
     in.mTiers[SSBUDGET_TIER_BC7].mAbsoluteMB    = bc7_abs_mb;
-    in.mTiers[SSBUDGET_TIER_BC7].mEnabled       = SSBC7Store::enabled();
+    in.mTiers[SSBUDGET_TIER_BC7].mEnabled       = SSTBC7Store::enabled();
 
     in.mTiers[SSBUDGET_TIER_ASSETS].mPercent    = assets_pct;
     in.mTiers[SSBUDGET_TIER_ASSETS].mAbsoluteMB = assets_abs_mb;

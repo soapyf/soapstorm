@@ -655,12 +655,12 @@ static void settings_to_globals()
     LLRender::sAnisotropicFilteringLevel = static_cast<F32>(gSavedSettings.getU32("RenderAnisotropicLevel"));
     LLImageGL::sCompressTextures        = gSavedSettings.getBOOL("RenderCompressTextures");
     // <SS:Nexii>
-    LLImageGL::sSqueezeEnabled          = gSavedSettings.getBOOL("SSSqueezeEnabled");
-    LLImageGL::sSSAlphaMaskTrustedDiscard = gSavedSettings.getS32("SSAlphaMaskTrustedDiscard");
+    LLImageGL::sSqueezeEnabled          = gSavedSettings.getBOOL("SSTSqueezeEnabled");
+    LLImageGL::sSSAlphaMaskTrustedDiscard = gSavedSettings.getS32("SSTAlphaMaskTrustedDiscard");
     // </SS:Nexii>
     // <SS:PBRControls>
-    LLTextureEntry::sEnablePBRMaterials = gSavedSettings.getBOOL("SSPBREnabled") && gSavedSettings.getBOOL("SSPBRMaterialsEnabled");
-    LLViewerObject::sSmartPBRFallback   = gSavedSettings.getBOOL("SSPBRSmartFallback");
+    LLTextureEntry::sEnablePBRMaterials = gSavedSettings.getBOOL("SSTPBREnabled") && gSavedSettings.getBOOL("SSTPBRMaterialsEnabled");
+    LLViewerObject::sSmartPBRFallback   = gSavedSettings.getBOOL("SSTPBRSmartFallback");
     // </SS:PBRControls>
     LLVOVolume::sLODFactor              = llclamp(gSavedSettings.getF32("RenderVolumeLODFactor"), 0.01f, MAX_LOD_FACTOR);
     LLVOVolume::sDistanceFactor         = 1.f-LLVOVolume::sLODFactor * 0.1f;
@@ -2804,7 +2804,7 @@ bool LLAppViewer::initThreads()
 
     LLAppViewer::sPurgeDiskCacheThread = new LLPurgeDiskCacheThread();
 
-    // <SS:Nexii> Strata - the J2C body tier's once-a-minute packer. Registered HERE, next to the thread's construction and long before its start() further down initCache, so the std::function is fully written before any thread can read it; registering it after start() would be a data race on the callback itself. The tick is a no-op until LLTextureCache::initCache brings the tenant up, which is exactly what SSStrataStore::live() returning null means.
+    // <SS:Nexii> Strata - the J2C body tier's once-a-minute packer. Registered HERE, next to the thread's construction and long before its start() further down initCache, so the std::function is fully written before any thread can read it; registering it after start() would be a data race on the callback itself. The tick is a no-op until LLTextureCache::initCache brings the tenant up, which is exactly what SSTStrataStore::live() returning null means.
     LLPurgeDiskCacheThread::setExtraMaintenance([]()
     {
         if (LLTextureCache* cache = LLAppViewer::getTextureCache())
@@ -5722,7 +5722,7 @@ bool LLAppViewer::initCache()
     // total cache size - the 'CacheSize' pref - for all caches.
     // <FS:Ansariel> Better cache size control
     //const uintmax_t disk_cache_size = uintmax_t(cache_total_size * disk_cache_percent / 100);
-    // <SS:Nexii> The asset tier's size now comes from the budget arbiter rather than straight from FSDiskCacheSize, which was 16384 MB sitting entirely OUTSIDE the 16384 MB the user set as their total. With SSStrataBudgetEnforce off - which is how it ships - this returns exactly FSDiskCacheSize * 1 MB and this line is byte for byte what it was. See doc/strata.md.
+    // <SS:Nexii> The asset tier's size now comes from the budget arbiter rather than straight from FSDiskCacheSize, which was 16384 MB sitting entirely OUTSIDE the 16384 MB the user set as their total. With SSTStrataBudgetEnforce off - which is how it ships - this returns exactly FSDiskCacheSize * 1 MB and this line is byte for byte what it was. See doc/strata.md.
     const uintmax_t disk_cache_size = (uintmax_t)ssBudgetTierBytes(SSBUDGET_TIER_ASSETS);
     // </SS:Nexii>
     // </FS:Ansariel>
@@ -5818,15 +5818,15 @@ bool LLAppViewer::initCache()
 
     // <SS:Nexii> Strata - every setting the volume store needs is pushed down here, before LLDiskCache's constructor brings it up. indra/llfilesystem sits below this library and has no gSavedSettings, and reaching up for one is what would have forced the store into indra/newview where LLDiskCache cannot see it.
     {
-        SSStrataStore::Config cfg;
-        cfg.mEnabled          = gSavedSettings.getBOOL("SSStrataEnabled");
+        SSTStrataStore::Config cfg;
+        cfg.mEnabled          = gSavedSettings.getBOOL("SSTStrataEnabled");
         cfg.mReadOnly         = read_only;   // a second instance shares the cache directory and is a read-only snapshot, exactly as LLTextureCache, LLVOCache and the BC7 sidecar are
         cfg.mVerbose          = enable_cache_debug_info;
-        cfg.mPackAgeSecs      = gSavedSettings.getU32("SSStrataPackAgeSeconds");
-        cfg.mMaxObjectBytes   = (U64)gSavedSettings.getU32("SSStrataMaxObjectKB") * 1024ull;
+        cfg.mPackAgeSecs      = gSavedSettings.getU32("SSTStrataPackAgeSeconds");
+        cfg.mMaxObjectBytes   = (U64)gSavedSettings.getU32("SSTStrataMaxObjectKB") * 1024ull;
         // The viewer's own cache version, stamped into the volume index. A bump orphans the volumes and the startup sweep unlinks them, which is the established precedent here for derived data the network is authoritative for.
         cfg.mDiskCacheVersion = (U32)LLAppViewer::getDiskCacheVersion();
-        SSStrataStore::instance().configure(cfg);
+        SSTStrataStore::instance().configure(cfg);
     }
     // </SS:Nexii>
 
@@ -5911,7 +5911,7 @@ bool LLAppViewer::initCache()
     //
     // STAGE 2, doc/strata.md: the two-way split that used to be computed inline here is now an N-way normalisation in ssstratabudget.cpp, so that FSDiskCacheSize and the BC7 share are divided by the same arithmetic against the same total instead of three tiers each deciding independently what they may spend. The quarter-of-total floor moved with it and still means the same thing.
     //
-    // NOTHING CHANGES UNTIL SSStrataBudgetEnforce IS TURNED ON, and it ships off. With it off the arbiter reproduces the old formula - including the fact that this line divided the total before multiplying while SSBC7Store::budgetBytes multiplied before dividing, which makes the two disagree by 42 bytes at CacheSize 16384 - so this build cannot move a single byte of anybody's cache. It only reports what the total WOULD do, because turning it on will evict data that currently survives indefinitely and the ceiling is the owner's to name first.
+    // NOTHING CHANGES UNTIL SSTStrataBudgetEnforce IS TURNED ON, and it ships off. With it off the arbiter reproduces the old formula - including the fact that this line divided the total before multiplying while SSTBC7Store::budgetBytes multiplied before dividing, which makes the two disagree by 42 bytes at CacheSize 16384 - so this build cannot move a single byte of anybody's cache. It only reports what the total WOULD do, because turning it on will evict data that currently survives indefinitely and the ceiling is the owner's to name first.
     const S64 texture_cache_size = (S64)ssBudgetTierBytes(SSBUDGET_TIER_J2C);
     ssBudgetLogPlan("startup");
     // </SS:Nexii>
@@ -5919,25 +5919,25 @@ bool LLAppViewer::initCache()
     LL_INFOS("InitInfo") << "Initializing texture cache with size: " << (texture_cache_size / (1024 * 1024)) << " MB" << LL_ENDL;
     LLAppViewer::getTextureCache()->initCache(LL_PATH_CACHE, texture_cache_size, texture_cache_mismatch);
 
-    // <SS:Nexii> Squeeze - the BC7 sidecar sits inside the texture cache directory, so it can only come up once that directory is settled and any startup purge above has already run. Unlike the region cache this needs no grid scoping: asset uuids are global, which is the whole reason the tier is keyed by uuid rather than by region. Every call here does nothing at all while SSSqueezeEnabled is off.
+    // <SS:Nexii> Squeeze - the BC7 sidecar sits inside the texture cache directory, so it can only come up once that directory is settled and any startup purge above has already run. Unlike the region cache this needs no grid scoping: asset uuids are global, which is the whole reason the tier is keyed by uuid rather than by region. Every call here does nothing at all while SSTSqueezeEnabled is off.
     //
-    // The adaptive quality controller comes up BEFORE the store, because it owns the profile every encode will be done at and a worker must never find it missing. It no longer has to precede the version, though, and that is the point of the change: quality used to be folded into ssBC7EncoderVersion, so a different setting wiped the whole store, and now it travels in each record instead. Nothing about a profile can invalidate a cached blob any more.
-    ssBC7AdaptiveInit();
+    // The adaptive quality controller comes up BEFORE the store, because it owns the profile every encode will be done at and a worker must never find it missing. It no longer has to precede the version, though, and that is the point of the change: quality used to be folded into sstBC7EncoderVersion, so a different setting wiped the whole store, and now it travels in each record instead. Nothing about a profile can invalidate a cached blob any more.
+    sstBC7AdaptiveInit();
 
-    SSBC7Store::instance().initStore(LLAppViewer::getTextureCache()->getTexturesDirName(), ssBC7EncoderVersion());
-    ssBC7EncodeInit();
-    ssBC7ServeInit();
+    SSTBC7Store::instance().initStore(LLAppViewer::getTextureCache()->getTexturesDirName(), sstBC7EncoderVersion());
+    sstBC7EncodeInit();
+    sstBC7ServeInit();
     // The promotion engine comes up last of the four because it borrows the encode pool, the store and the controller from the other three, and it starts no threads of its own.
-    ssBC7PromoteInit();
+    sstBC7PromoteInit();
     // <SS:Nexii> Squeeze region manifests - after the store, because it resolves its directory from the store's own, which is what keeps it inside bc7cache and therefore inside the recursive purge that "clear cache" performs.
-    ssBC7ManifestInit();
+    sstBC7ManifestInit();
     // </SS:Nexii>
     // </SS:Nexii>
 
     const U32 CACHE_NUMBER_OF_REGIONS_FOR_OBJECTS = 128;
     LLVOCache::getInstance()->initCache(LL_PATH_CACHE, CACHE_NUMBER_OF_REGIONS_FOR_OBJECTS, getObjectCacheVersion());
 
-    // <SS:Nexii> The region object cache deliberately does NOT initialise here. This runs before the login panel, so the grid is still whatever was used last session and the store would be created under the wrong grid directory - regions from a different grid share coordinate handles and would collide. SSROCStore::ensureInitialized() brings it up on the first region instead, which is always post-login.
+    // <SS:Nexii> The region object cache deliberately does NOT initialise here. This runs before the login panel, so the grid is still whatever was used last session and the store would be created under the wrong grid directory - regions from a different grid share coordinate handles and would collide. SSTROCStore::ensureInitialized() brings it up on the first region instead, which is always post-login.
 
     // Remove old, stale CEF cache folders
     // <FS:TJ> Purge CEF cache in another thread to prevent very slow startup times
@@ -6071,7 +6071,7 @@ void LLAppViewer::purgeCache()
     LL_INFOS("AppCache") << "Purging Cache and Texture Cache..." << LL_ENDL;
     LLAppViewer::getTextureCache()->purgeCache(LL_PATH_CACHE);
     LLVOCache::getInstance()->removeCache(LL_PATH_CACHE);
-    SSROCStore::instance().purgeAll(); // <SS:Nexii> a region cache records where the user has been, so it must die with every other cache
+    SSTROCStore::instance().purgeAll(); // <SS:Nexii> a region cache records where the user has been, so it must die with every other cache
     LLViewerShaderMgr::instance()->clearShaderCache();
     if (LLDiskCache::instanceExists())
     {
@@ -6091,7 +6091,7 @@ void LLAppViewer::purgeCacheImmediate()
 {
     LL_INFOS("AppCache") << "Purging Cache immediately..." << LL_ENDL;
     LLAppViewer::getTextureCache()->purgeCache(LL_PATH_CACHE, false);
-    SSROCStore::instance().purgeAll(); // <SS:Nexii> mid-session cache clear must cascade here too, not only at the next login
+    SSTROCStore::instance().purgeAll(); // <SS:Nexii> mid-session cache clear must cascade here too, not only at the next login
     if (LLVOCache::instanceExists())
     {
         LLVOCache::getInstance()->removeCache(LL_PATH_CACHE, true);
@@ -6721,13 +6721,13 @@ void LLAppViewer::idle()
         LLAvatarTracker::instance().idleNotifyObservers();
     }
 
-    // <SS:Nexii> Squeeze - the store's only main-thread cost. Deliberately outside the gDisconnected guard above, because a store sitting over the user's SSBC7CacheSize has to keep draining while they are stood at the login screen or waiting out a disconnect, and it is exactly then that the disk is free to do it. The call itself is a clock comparison until its own minute elapses.
-    ssBC7EncodeMaintenanceTick();
+    // <SS:Nexii> Squeeze - the store's only main-thread cost. Deliberately outside the gDisconnected guard above, because a store sitting over the user's SSTBC7CacheSize has to keep draining while they are stood at the login screen or waiting out a disconnect, and it is exactly then that the disk is free to do it. The call itself is a clock comparison until its own minute elapses.
+    sstBC7EncodeMaintenanceTick();
     // And the promotion engine, on its own faster tick because it is the tier's primary fill mechanism rather than a housekeeping pass. Outside the gDisconnected guard for the same reason: the disk is at its most free exactly when the viewer is doing nothing else, and tier (a) needs no connection at all.
-    ssBC7PromoteTick();
+    sstBC7PromoteTick();
     // The adaptive quality controller runs LAST of the three, so its decision is made against the backlog the two calls above have just left behind rather than against the one from the previous frame. Its whole cost is a clock comparison until its own two seconds elapse.
-    ssBC7AdaptiveTick();
-    // The budget arbiter reports and does not evict, so it sits at the end of this sequence rather than the start: it wants the numbers the three calls above have just left behind. Its whole cost is a clock comparison until its own five minutes elapse, and while SSStrataBudgetEnforce is off the only thing it produces is the log block the owner needs in order to name a ceiling.
+    sstBC7AdaptiveTick();
+    // The budget arbiter reports and does not evict, so it sits at the end of this sequence rather than the start: it wants the numbers the three calls above have just left behind. Its whole cost is a clock comparison until its own five minutes elapse, and while SSTStrataBudgetEnforce is off the only thing it produces is the log block the owner needs in order to name a ceiling.
     ssBudgetTick();
     // TEMPORARY: the alpha-pool diagnostic. Costs a settings read per frame until it is removed along with ssalphadebug.cpp.
     ssAlphaDebugTick();
@@ -7537,9 +7537,9 @@ void LLAppViewer::disconnectViewer()
     gAgent.cleanup();
 
     // <SS:Nexii> resetClass below removes every region, and each removal captures that region's terrain. Switch the store to inline writes FIRST: the worker pool is already winding down by this point, so posted saves would never run and the final visit to every region would be lost.
-    if (SSROCStore::instanceExists())
+    if (SSTROCStore::instanceExists())
     {
-        SSROCStore::instance().beginShutdown();
+        SSTROCStore::instance().beginShutdown();
     }
     // </SS:Nexii>
 
@@ -7550,35 +7550,35 @@ void LLAppViewer::disconnectViewer()
         LLWorld::getInstance()->resetClass();
     }
     // <SS:Nexii> LLWorld::resetClass above removed every region, which is what captures and queues each one's terrain snapshot, so this must stay below it and above the thread pool and LLVOCache teardown.
-    if (SSROCAuxMgr::instanceExists())
+    if (SSTROCAuxMgr::instanceExists())
     {
-        SSROCAuxMgr::instance().shutdown();
+        SSTROCAuxMgr::instance().shutdown();
     }
-    if (SSROCStore::instanceExists())
+    if (SSTROCStore::instanceExists())
     {
-        SSROCStore::instance().shutdownStore();
+        SSTROCStore::instance().shutdownStore();
     }
     // </SS:Nexii>
     // <SS:Nexii> Squeeze - the encode pool must stop before the store it writes into, because every in-flight append belongs to a worker and this is what waits for them. beginShutdown raises the abandon flag FIRST: a WorkQueue drains itself before it closes, so without it a queue full of megapixel encodes would all be executed while the user watches the window refuse to disappear. Both calls are idempotent - the pool's own LLApp listener has usually already done this by the time we arrive.
     // Promotion stops FIRST of the three: it is the only one that can still be asking the network for something, and cancelling those requests before the pool is joined is what stops a quit from waiting on a download nobody asked for.
     // <SS:Nexii> Squeeze region manifests - the last region of the session is written HERE, before the encode pool that does the writing is closed below.
-    ssBC7ManifestBeginShutdown();
+    sstBC7ManifestBeginShutdown();
     // </SS:Nexii>
-    ssBC7PromoteBeginShutdown();
-    ssBC7PromoteShutdown();
-    ssBC7ServeBeginShutdown();
-    ssBC7ServeShutdown();
-    ssBC7EncodeBeginShutdown();
-    ssBC7EncodeShutdown();
-    ssBC7ManifestShutdown();    // <SS:Nexii/> Squeeze region manifests - after the pool is joined, so nothing can still be inside a write
-    if (SSBC7Store::instanceExists())
+    sstBC7PromoteBeginShutdown();
+    sstBC7PromoteShutdown();
+    sstBC7ServeBeginShutdown();
+    sstBC7ServeShutdown();
+    sstBC7EncodeBeginShutdown();
+    sstBC7EncodeShutdown();
+    sstBC7ManifestShutdown();    // <SS:Nexii/> Squeeze region manifests - after the pool is joined, so nothing can still be inside a write
+    if (SSTBC7Store::instanceExists())
     {
-        SSBC7Store::instance().shutdownStore();
+        SSTBC7Store::instance().shutdownStore();
     }
     // </SS:Nexii>
     // <SS:Nexii> Strata - after the purge thread has stopped, because that thread is the only thing that packs or reclaims, and a pass still running here would be writing into a store this call is closing. It prints the session's metrics line, which is where every named decline is counted.
-    SSStrataStore::tier(SSSTRATA_TENANT_ASSETS).shutdownStore();
-    SSStrataStore::tier(SSSTRATA_TENANT_TEXTURES).shutdownStore();
+    SSTStrataStore::tier(SSTSTRATA_TENANT_ASSETS).shutdownStore();
+    SSTStrataStore::tier(SSTSTRATA_TENANT_TEXTURES).shutdownStore();
     // </SS:Nexii>
     LLVOCache::deleteSingleton();
 

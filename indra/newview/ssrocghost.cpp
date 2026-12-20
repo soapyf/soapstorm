@@ -29,26 +29,26 @@
 namespace
 {
     // How long after the first ghost of a visit a mass refutation still counts as evidence that the region we remember is gone. Later kills are ordinary churn - somebody taking a build apart an hour into a visit is not the same claim as arriving to find nothing there.
-    const F64 SSROC_TRASH_WINDOW_SECS = 120.0;
+    const F64 SSTROC_TRASH_WINDOW_SECS = 120.0;
 
     // Below this many refuted ghosts a percentage means nothing: on a region that injected forty objects, picking up eight of your own prims would otherwise trash the whole cache.
-    const U32 SSROC_TRASH_MIN_REFUTATIONS = 10;
+    const U32 SSTROC_TRASH_MIN_REFUTATIONS = 10;
 
     // The blob prefix the injector needs to read - the same fixed 0..83 window the ledger parses.
-    const S32 SSROC_BLOB_PREFIX_BYTES = 84;
+    const S32 SSTROC_BLOB_PREFIX_BYTES = 84;
 }
 
-SSROCGhostMgr::Ghost::Ghost()
+SSTROCGhostMgr::Ghost::Ghost()
 :   mLocalID(0),
     mCRC(0),
     mSimFlags((U32)-1),
     mDeadline(0.0),
-    mState(SSROC_GHOST_LIVE),
+    mState(SSTROC_GHOST_LIVE),
     mCreatedEntry(false)
 {
 }
 
-SSROCGhostMgr::RegionGhosts::RegionGhosts()
+SSTROCGhostMgr::RegionGhosts::RegionGhosts()
 :   mHandle(0),
     mHaveHandshake(false),
     mLoadDone(false),
@@ -56,7 +56,7 @@ SSROCGhostMgr::RegionGhosts::RegionGhosts()
     mArmed(false),
     mPlanBuilt(false),
     mTrashed(false),
-    mOutcome(SSROC_ARM_PENDING),
+    mOutcome(SSTROC_ARM_PENDING),
     mHandshakeAt(0.0),
     mArmedAt(0.0),
     mFirstInject(0.0),
@@ -70,47 +70,47 @@ SSROCGhostMgr::RegionGhosts::RegionGhosts()
 {
 }
 
-const char* ssROCArmOutcomeName(U8 outcome)
+const char* sstROCArmOutcomeName(U8 outcome)
 {
     switch (outcome)
     {
-    case SSROC_ARM_PENDING:            return "PENDING";
-    case SSROC_ARM_NO_HANDSHAKE:       return "NO_HANDSHAKE";
-    case SSROC_ARM_LOAD_IN_FLIGHT:     return "LOAD_IN_FLIGHT";
-    case SSROC_ARM_NO_FILE:            return "NO_FILE";
-    case SSROC_ARM_FILE_EMPTY:         return "FILE_EMPTY";
-    case SSROC_ARM_REGION_ID_MISMATCH: return "REGION_ID_MISMATCH";
-    case SSROC_ARM_CACHEID_CHANGED:    return "CACHEID_CHANGED";
-    case SSROC_ARM_PLAN_EMPTY:         return "PLAN_EMPTY";
-    case SSROC_ARM_INJECTED:           return "INJECTED";
+    case SSTROC_ARM_PENDING:            return "PENDING";
+    case SSTROC_ARM_NO_HANDSHAKE:       return "NO_HANDSHAKE";
+    case SSTROC_ARM_LOAD_IN_FLIGHT:     return "LOAD_IN_FLIGHT";
+    case SSTROC_ARM_NO_FILE:            return "NO_FILE";
+    case SSTROC_ARM_FILE_EMPTY:         return "FILE_EMPTY";
+    case SSTROC_ARM_REGION_ID_MISMATCH: return "REGION_ID_MISMATCH";
+    case SSTROC_ARM_CACHEID_CHANGED:    return "CACHEID_CHANGED";
+    case SSTROC_ARM_PLAN_EMPTY:         return "PLAN_EMPTY";
+    case SSTROC_ARM_INJECTED:           return "INJECTED";
     default:                           return "?";
     }
 }
 
-SSROCGhostMgr::SSROCGhostMgr()
+SSTROCGhostMgr::SSTROCGhostMgr()
 {
 }
 
-SSROCGhostMgr::~SSROCGhostMgr()
+SSTROCGhostMgr::~SSTROCGhostMgr()
 {
 }
 
 // static
-bool SSROCGhostMgr::enabled()
+bool SSTROCGhostMgr::enabled()
 {
-    static LLCachedControl<bool> ghosts(gSavedSettings, "SSROCGhostsEnabled", true);
-    return SSROCStore::enabled() && (bool)ghosts;
+    static LLCachedControl<bool> ghosts(gSavedSettings, "SSTROCGhostsEnabled", true);
+    return SSTROCStore::enabled() && (bool)ghosts;
 }
 
-void SSROCGhostMgr::shutdown()
+void SSTROCGhostMgr::shutdown()
 {
     // Logged whenever a region was entered at all, not only when something was painted. A session in which every region declined is exactly the session whose summary is worth reading.
     U32 outcomes = 0;
-    for (U8 i = 1; i < SSROC_ARM_COUNT; ++i) outcomes += mMetrics.mOutcomes[i];
+    for (U8 i = 1; i < SSTROC_ARM_COUNT; ++i) outcomes += mMetrics.mOutcomes[i];
 
     if (outcomes || mMetrics.mValidated || mMetrics.mCreated || mMetrics.mRegionsArmed)
     {
-        LL_INFOS("SSROC") << metricsString() << LL_ENDL;
+        LL_INFOS("SSTROC") << metricsString() << LL_ENDL;
     }
 
     mRegions.clear();
@@ -119,20 +119,20 @@ void SSROCGhostMgr::shutdown()
     mTrashedRegions.clear();
 }
 
-SSROCGhostMgr::RegionGhosts* SSROCGhostMgr::stateFor(U64 handle)
+SSTROCGhostMgr::RegionGhosts* SSTROCGhostMgr::stateFor(U64 handle)
 {
     auto it = mRegions.find(handle);
     return (it == mRegions.end()) ? NULL : &it->second;
 }
 
-void SSROCGhostMgr::dropRegion(U64 handle)
+void SSTROCGhostMgr::dropRegion(U64 handle)
 {
     auto it = mRegions.find(handle);
     if (it == mRegions.end()) return;
 
     for (const Ghost& ghost : it->second.mGhosts)
     {
-        if (ghost.mState == SSROC_GHOST_LIVE) mLiveGhosts.erase(ghost.mFullID);
+        if (ghost.mState == SSTROC_GHOST_LIVE) mLiveGhosts.erase(ghost.mFullID);
     }
     mRegions.erase(it);
 }
@@ -141,7 +141,7 @@ void SSROCGhostMgr::dropRegion(U64 handle)
 // Lifecycle
 // ---------------------------------------------------------------------------
 
-void SSROCGhostMgr::onRegionFileLoaded(U64 handle, SSROCFilePtr file)
+void SSTROCGhostMgr::onRegionFileLoaded(U64 handle, SSTROCFilePtr file)
 {
     if (!enabled()) return;
 
@@ -151,15 +151,15 @@ void SSROCGhostMgr::onRegionFileLoaded(U64 handle, SSROCFilePtr file)
     rg.mLoadDone = true;
 
     // The bounded wait expired and the region was written off without its cache, but the file has arrived and nothing has been painted or refuted yet - so the visit is still recoverable. Clearing mPlanBuilt is the whole recovery: the tick re-arms on the next frame with the file in hand.
-    if (rg.mPlanBuilt && rg.mOutcome == SSROC_ARM_LOAD_IN_FLIGHT && !rg.mArmed && !rg.mInjected && !rg.mTrashed)
+    if (rg.mPlanBuilt && rg.mOutcome == SSTROC_ARM_LOAD_IN_FLIGHT && !rg.mArmed && !rg.mInjected && !rg.mTrashed)
     {
-        LL_INFOS("SSROC") << "Region " << handle << ": cache arrived after the arm wait expired, re-arming ghosts" << LL_ENDL;
+        LL_INFOS("SSTROC") << "Region " << handle << ": cache arrived after the arm wait expired, re-arming ghosts" << LL_ENDL;
         rg.mPlanBuilt = false;
-        rg.mOutcome   = SSROC_ARM_PENDING;
+        rg.mOutcome   = SSTROC_ARM_PENDING;
     }
 }
 
-void SSROCGhostMgr::onRegionHandshake(LLViewerRegion* regionp, const LLUUID& cache_id)
+void SSTROCGhostMgr::onRegionHandshake(LLViewerRegion* regionp, const LLUUID& cache_id)
 {
     if (!regionp || !enabled()) return;
 
@@ -172,7 +172,7 @@ void SSROCGhostMgr::onRegionHandshake(LLViewerRegion* regionp, const LLUUID& cac
     rg.mHandshakeAt   = (F64)LLTimer::getElapsedSeconds();
 }
 
-void SSROCGhostMgr::onRegionRemoved(LLViewerRegion* regionp)
+void SSTROCGhostMgr::onRegionRemoved(LLViewerRegion* regionp)
 {
     if (!regionp) return;
 
@@ -190,13 +190,13 @@ void SSROCGhostMgr::onRegionRemoved(LLViewerRegion* regionp)
         {
             switch (ghost.mState)
             {
-            case SSROC_GHOST_CONFIRMED: ++confirmed; break;
-            case SSROC_GHOST_RETIRED:   ++retired;   break;
+            case SSTROC_GHOST_CONFIRMED: ++confirmed; break;
+            case SSTROC_GHOST_RETIRED:   ++retired;   break;
             default:                    ++live;      break;
             }
 
             // Only entries the ROC invented and that the simulator never confirmed are withheld from the .slc. An entry that came out of the .slc in the first place is the simulator's own and is left exactly as it was found.
-            if (ghost.mCreatedEntry && ghost.mState != SSROC_GHOST_CONFIRMED)
+            if (ghost.mCreatedEntry && ghost.mState != SSTROC_GHOST_CONFIRMED)
             {
                 purge.push_back(ghost.mLocalID);
             }
@@ -206,12 +206,12 @@ void SSROCGhostMgr::onRegionRemoved(LLViewerRegion* regionp)
 
         // A region that never even reached armRegion still owes an explanation, and the commonest reason it never reached it - ROC turned on after this region was already added, so its handshake was never latched - is exactly the one that used to produce no log line at all.
         U8 outcome = rg.mOutcome;
-        if (outcome == SSROC_ARM_PENDING && !rg.mHaveHandshake) outcome = SSROC_ARM_NO_HANDSHAKE;
-        ++mMetrics.mOutcomes[llmin<U8>(outcome, (U8)(SSROC_ARM_COUNT - 1))];
+        if (outcome == SSTROC_ARM_PENDING && !rg.mHaveHandshake) outcome = SSTROC_ARM_NO_HANDSHAKE;
+        ++mMetrics.mOutcomes[llmin<U8>(outcome, (U8)(SSTROC_ARM_COUNT - 1))];
 
         // ONE line per region arrival, unconditionally, naming the path taken and why. This is deliberately not gated on anything: the previous shape of this log was gated on (mInjected || mPlanBuilt) and printed a mode-B suffix off a boolean that three of the four exit paths never assigned, which is how a feature that had in fact painted three thousand objects came to be read as never having run.
-        LL_INFOS("SSROC") << "Ghosts for region " << handle << ": " << ssROCArmOutcomeName(outcome)
-                          << (outcome == SSROC_ARM_PENDING ? " (not armed this visit - only the agent's own region is armed in this phase, and only once both its handshake and its cache read have landed)" : "")
+        LL_INFOS("SSTROC") << "Ghosts for region " << handle << ": " << sstROCArmOutcomeName(outcome)
+                          << (outcome == SSTROC_ARM_PENDING ? " (not armed this visit - only the agent's own region is armed in this phase, and only once both its handshake and its cache read have landed)" : "")
                           << " | planned " << rg.mPlan.size()
                           << ", injected " << rg.mInjected
                           << " (confirmed " << confirmed << ", still unconfirmed " << live
@@ -223,7 +223,7 @@ void SSROCGhostMgr::onRegionRemoved(LLViewerRegion* regionp)
         // The mode-B evidence, reported separately because it measures something the ordinary line cannot: how much of what a mode-B injector WOULD have painted the simulator delivered on its own anyway, which is the number that decides whether building one is worth the risk.
         if (rg.mShadowPlanned)
         {
-            LL_INFOS("SSROC") << "Region " << handle << " mode-B shadow: " << rg.mShadowPlanned
+            LL_INFOS("SSTROC") << "Region " << handle << " mode-B shadow: " << rg.mShadowPlanned
                               << " objects would have been painted, the simulator delivered "
                               << rg.mShadowDelivered << " of them unaided out of " << rg.mShadowSightings
                               << " sightings this visit" << LL_ENDL;
@@ -232,11 +232,11 @@ void SSROCGhostMgr::onRegionRemoved(LLViewerRegion* regionp)
         dropRegion(handle);
     }
 
-    // Consumed by SSROCAuxMgr before this point, so the marker has done its job.
+    // Consumed by SSTROCAuxMgr before this point, so the marker has done its job.
     mTrashedRegions.erase(std::remove(mTrashedRegions.begin(), mTrashedRegions.end(), handle), mTrashedRegions.end());
 }
 
-bool SSROCGhostMgr::isRegionTrashed(U64 handle) const
+bool SSTROCGhostMgr::isRegionTrashed(U64 handle) const
 {
     return std::find(mTrashedRegions.begin(), mTrashedRegions.end(), handle) != mTrashedRegions.end();
 }
@@ -245,19 +245,19 @@ bool SSROCGhostMgr::isRegionTrashed(U64 handle) const
 // Arming
 // ---------------------------------------------------------------------------
 
-void SSROCGhostMgr::finishArm(RegionGhosts& rg, U8 outcome)
+void SSTROCGhostMgr::finishArm(RegionGhosts& rg, U8 outcome)
 {
     rg.mOutcome = outcome;
 }
 
 // The plan that WOULD have been painted, held as FullIDs and never injected. Building it costs one pass and one sort over the same records mode A would have ranked, which measured at well under a millisecond on a 4132-record region, and the set is struck off as the simulator delivers each object on its own.
-void SSROCGhostMgr::buildShadowPlan(RegionGhosts& rg, const SSROCInjectPolicy& policy)
+void SSTROCGhostMgr::buildShadowPlan(RegionGhosts& rg, const SSTROCInjectPolicy& policy)
 {
-    static LLCachedControl<bool> shadow(gSavedSettings, "SSROCGhostShadowMeasure", true);
+    static LLCachedControl<bool> shadow(gSavedSettings, "SSTROCGhostShadowMeasure", true);
     if (!(bool)shadow || !rg.mFile) return;
 
     std::vector<U32> plan;
-    ssROCBuildInjectPlan(*rg.mFile, policy, plan);
+    sstROCBuildInjectPlan(*rg.mFile, policy, plan);
     if (plan.empty()) return;
 
     rg.mShadow.reserve(plan.size());
@@ -268,7 +268,7 @@ void SSROCGhostMgr::buildShadowPlan(RegionGhosts& rg, const SSROCInjectPolicy& p
     rg.mShadowPlanned = (U32)rg.mShadow.size();
 }
 
-void SSROCGhostMgr::armRegion(LLViewerRegion* regionp, RegionGhosts& rg)
+void SSTROCGhostMgr::armRegion(LLViewerRegion* regionp, RegionGhosts& rg)
 {
     rg.mPlanBuilt = true;
     rg.mArmedAt   = (F64)LLTimer::getElapsedSeconds();
@@ -276,22 +276,22 @@ void SSROCGhostMgr::armRegion(LLViewerRegion* regionp, RegionGhosts& rg)
     // Every one of the exits below latches its own reason. Nothing downstream may infer a reason from a default, because that is precisely the defect this replaces.
     if (!rg.mLoadDone)
     {
-        LL_WARNS("SSROC") << "Region " << rg.mHandle << ": armed with the cache read still in flight after the wait - no ghosts unless it lands shortly" << LL_ENDL;
-        finishArm(rg, SSROC_ARM_LOAD_IN_FLIGHT);
+        LL_WARNS("SSTROC") << "Region " << rg.mHandle << ": armed with the cache read still in flight after the wait - no ghosts unless it lands shortly" << LL_ENDL;
+        finishArm(rg, SSTROC_ARM_LOAD_IN_FLIGHT);
         return;
     }
 
     if (!rg.mFile)
     {
-        LL_INFOS("SSROC") << "Region " << rg.mHandle << ": no cache file on disk, so this is a first visit and there is nothing to paint" << LL_ENDL;
-        finishArm(rg, SSROC_ARM_NO_FILE);
+        LL_INFOS("SSTROC") << "Region " << rg.mHandle << ": no cache file on disk, so this is a first visit and there is nothing to paint" << LL_ENDL;
+        finishArm(rg, SSTROC_ARM_NO_FILE);
         return;
     }
 
     if (rg.mFile->mRecords.empty())
     {
-        LL_INFOS("SSROC") << "Region " << rg.mHandle << ": cache file holds no object records, so there is nothing to paint" << LL_ENDL;
-        finishArm(rg, SSROC_ARM_FILE_EMPTY);
+        LL_INFOS("SSTROC") << "Region " << rg.mHandle << ": cache file holds no object records, so there is nothing to paint" << LL_ENDL;
+        finishArm(rg, SSTROC_ARM_FILE_EMPTY);
         return;
     }
 
@@ -299,18 +299,18 @@ void SSROCGhostMgr::armRegion(LLViewerRegion* regionp, RegionGhosts& rg)
     if (rg.mFile->mRegionID.notNull() && regionp->getRegionID().notNull()
         && rg.mFile->mRegionID != regionp->getRegionID())
     {
-        LL_WARNS("SSROC") << "Region " << rg.mHandle << " cache belongs to a different region ("
+        LL_WARNS("SSTROC") << "Region " << rg.mHandle << " cache belongs to a different region ("
                           << rg.mFile->mRegionID << " on disk, " << regionp->getRegionID() << " live) - no ghosts" << LL_ENDL;
-        finishArm(rg, SSROC_ARM_REGION_ID_MISMATCH);
+        finishArm(rg, SSTROC_ARM_REGION_ID_MISMATCH);
         return;
     }
 
-    static LLCachedControl<bool> promoted_tier(gSavedSettings, "SSROCGhostPromotedTier", true);
-    static LLCachedControl<bool> recent_tier(gSavedSettings, "SSROCGhostRecentTier", true);
-    static LLCachedControl<U32>  recent_minutes(gSavedSettings, "SSROCRecentGhostMinutes", 180);
-    static LLCachedControl<U32>  max_ghosts(gSavedSettings, "SSROCMaxGhostsPerRegion", 30000);
+    static LLCachedControl<bool> promoted_tier(gSavedSettings, "SSTROCGhostPromotedTier", true);
+    static LLCachedControl<bool> recent_tier(gSavedSettings, "SSTROCGhostRecentTier", true);
+    static LLCachedControl<U32>  recent_minutes(gSavedSettings, "SSTROCRecentGhostMinutes", 180);
+    static LLCachedControl<U32>  max_ghosts(gSavedSettings, "SSTROCMaxGhostsPerRegion", 30000);
 
-    SSROCInjectPolicy policy;
+    SSTROCInjectPolicy policy;
     policy.mPromotedTier = (bool)promoted_tier;
     policy.mRecentTier   = (bool)recent_tier;
     policy.mMaxGhosts    = (U32)max_ghosts;
@@ -326,34 +326,34 @@ void SSROCGhostMgr::armRegion(LLViewerRegion* regionp, RegionGhosts& rg)
         ++mMetrics.mRegionsModeB;
 
         // BOTH values, always. "The cache id changed" with neither id printed is untestable in the field, and a null on either side is a materially different situation from two different non-null ids - one means the previous visit never saw a handshake, the other means the simulator restarted.
-        LL_INFOS("SSROC") << "Region " << rg.mHandle
+        LL_INFOS("SSTROC") << "Region " << rg.mHandle
                           << ": simulator cache id changed since the last visit, so every stored local id now belongs to a different object - no ghosts this time. Stored "
                           << rg.mFile->mLastCacheID << ", live " << rg.mCacheID << LL_ENDL;
 
         buildShadowPlan(rg, policy);
-        finishArm(rg, SSROC_ARM_CACHEID_CHANGED);
+        finishArm(rg, SSTROC_ARM_CACHEID_CHANGED);
         return;
     }
 
     LLTimer plan_timer;
-    ssROCBuildInjectPlan(*rg.mFile, policy, rg.mPlan);
+    sstROCBuildInjectPlan(*rg.mFile, policy, rg.mPlan);
     rg.mNextPlan = 0;
 
     if (rg.mPlan.empty())
     {
         // The commonest silent nothing after a long absence: mode A holds and the file is full, but the promoted tier is empty and every record fell out of the recent window. Naming the window is what makes it actionable rather than mysterious.
-        LL_INFOS("SSROC") << "Region " << rg.mHandle << ": mode A held over " << rg.mFile->mRecords.size()
+        LL_INFOS("SSTROC") << "Region " << rg.mHandle << ": mode A held over " << rg.mFile->mRecords.size()
                           << " records but none qualified - promoted " << rg.mFile->promotedCount()
                           << ", recent window " << (U32)recent_minutes << " minutes" << LL_ENDL;
-        finishArm(rg, SSROC_ARM_PLAN_EMPTY);
+        finishArm(rg, SSTROC_ARM_PLAN_EMPTY);
         return;
     }
 
     rg.mArmed = true;
     ++mMetrics.mRegionsArmed;
-    finishArm(rg, SSROC_ARM_INJECTED);
+    finishArm(rg, SSTROC_ARM_INJECTED);
 
-    LL_INFOS("SSROC") << "Region " << rg.mHandle << ": planned " << rg.mPlan.size()
+    LL_INFOS("SSTROC") << "Region " << rg.mHandle << ": planned " << rg.mPlan.size()
                       << " ghosts out of " << rg.mFile->mRecords.size() << " records in "
                       << llformat("%.1f", plan_timer.getElapsedTimeF32() * 1000.f) << " ms" << LL_ENDL;
 }
@@ -362,7 +362,7 @@ void SSROCGhostMgr::armRegion(LLViewerRegion* regionp, RegionGhosts& rg)
 // Injection
 // ---------------------------------------------------------------------------
 
-bool SSROCGhostMgr::injectOne(LLViewerRegion* regionp, RegionGhosts& rg, const SSROCRecord& rec)
+bool SSTROCGhostMgr::injectOne(LLViewerRegion* regionp, RegionGhosts& rg, const SSTROCRecord& rec)
 {
     const U32 planned_local = rec.mLastLocalID;
     if (!planned_local) return false;
@@ -377,7 +377,7 @@ bool SSROCGhostMgr::injectOne(LLViewerRegion* regionp, RegionGhosts& rg, const S
         return false;
     }
 
-    static LLCachedControl<bool> suppress(gSavedSettings, "SSROCGhostSuppress", true);
+    static LLCachedControl<bool> suppress(gSavedSettings, "SSTROCGhostSuppress", true);
 
     // A ghost is rezzed with no update flags at all when suppression is on, so it offers no touch, pay or sit affordance it may no longer have. The simulator's real flags are restored the moment it confirms.
     const U32 ghost_flags = (bool)suppress ? 0u : rec.mUpdateFlags;
@@ -401,7 +401,7 @@ bool SSROCGhostMgr::injectOne(LLViewerRegion* regionp, RegionGhosts& rg, const S
         }
 
         LLDataPackerBinaryBuffer* edp = entry->getDP();
-        if (!edp || edp->getBufferSize() < SSROC_BLOB_PREFIX_BYTES)
+        if (!edp || edp->getBufferSize() < SSTROC_BLOB_PREFIX_BYTES)
         {
             ++mMetrics.mSkipped;
             return false;
@@ -424,7 +424,7 @@ bool SSROCGhostMgr::injectOne(LLViewerRegion* regionp, RegionGhosts& rg, const S
         // <SS:Nexii> OFF BY DEFAULT, and the asymmetry with the branch above is the whole reason. That branch can prove it has the right object: it unpacks the FullID the SIMULATOR wrote into the .slc and refuses on mismatch, so the worst case is a wasted skip. This branch has no such witness. Everything it checks - that the blob parses, that its FullID matches the record, that no other entry holds the id - is the ROC agreeing with itself, and a remembered id that the simulator has since reassigned passes every one of them. The only thing standing behind it is the CRC probe, and this project's own measurement found that non-discriminating.
         //
         // The cost of switching it off is measured rather than assumed: every session so far reports "created 0", so this path has never once fired. It is disabled until it can carry a witness of its own rather than because it is suspected - and painting somebody else's build where yours used to be is the one failure that would make the whole feature untrustworthy.
-        static LLCachedControl<bool> create_entries(gSavedSettings, "SSROCGhostCreateEntries", false);
+        static LLCachedControl<bool> create_entries(gSavedSettings, "SSTROCGhostCreateEntries", false);
         if (!(bool)create_entries)
         {
             ++mMetrics.mSkipped;
@@ -432,11 +432,11 @@ bool SSROCGhostMgr::injectOne(LLViewerRegion* regionp, RegionGhosts& rg, const S
         }
 
         // The .slc no longer holds it - trimmed by the stale-entry pass, lost to the 128-slot LRU, or never written. Rebuild the entry from the ROC's own copy, which is byte-identical to what the .slc would have held.
-        if (rec.mDP.size() < (size_t)SSROC_BLOB_PREFIX_BYTES) return false;
-        if (rec.mDP.size() > (size_t)SSROC_MAX_DP_SIZE) return false;
+        if (rec.mDP.size() < (size_t)SSTROC_BLOB_PREFIX_BYTES) return false;
+        if (rec.mDP.size() > (size_t)SSTROC_MAX_DP_SIZE) return false;
 
-        SSROCBlobFacts facts;
-        if (!ssROCParseBlob(rec.mDP.data(), (S32)rec.mDP.size(), facts)) return false;
+        SSTROCBlobFacts facts;
+        if (!sstROCParseBlob(rec.mDP.data(), (S32)rec.mDP.size(), facts)) return false;
 
         // The blob's own ids are the truth about what this entry describes; a record whose stored local id has drifted from its blob is filed under the blob's.
         if (facts.mFullID != rec.mFullID || facts.mLocalID == 0) return false;
@@ -454,7 +454,7 @@ bool SSROCGhostMgr::injectOne(LLViewerRegion* regionp, RegionGhosts& rg, const S
 
     LLDataPackerBinaryBuffer dp(scratch.data(), (S32)scratch.size());
 
-    if (!regionp->ssROCActivateCacheEntry(local_id, crc, ghost_flags, created ? &dp : NULL))
+    if (!regionp->sstROCActivateCacheEntry(local_id, crc, ghost_flags, created ? &dp : NULL))
     {
         mLiveGhosts.erase(rec.mFullID);
         ++mMetrics.mSkipped;
@@ -466,10 +466,10 @@ bool SSROCGhostMgr::injectOne(LLViewerRegion* regionp, RegionGhosts& rg, const S
     ghost.mLocalID      = local_id;
     ghost.mCRC          = crc;
     ghost.mSimFlags     = rec.mUpdateFlags;
-    ghost.mState        = SSROC_GHOST_LIVE;
+    ghost.mState        = SSTROC_GHOST_LIVE;
     ghost.mCreatedEntry = created;
 
-    static LLCachedControl<F32> ttl(gSavedSettings, "SSROCGhostTTL", 120.f);
+    static LLCachedControl<F32> ttl(gSavedSettings, "SSTROCGhostTTL", 120.f);
     ghost.mDeadline = (F64)LLTimer::getElapsedSeconds() + (F64)llmax(1.f, (F32)ttl);
 
     const U32 index = (U32)rg.mGhosts.size();
@@ -489,11 +489,11 @@ bool SSROCGhostMgr::injectOne(LLViewerRegion* regionp, RegionGhosts& rg, const S
 // Retirement, confirmation and the TTL sweep
 // ---------------------------------------------------------------------------
 
-void SSROCGhostMgr::retireGhost(LLViewerRegion* regionp, RegionGhosts& rg, Ghost& ghost, const char* why)
+void SSTROCGhostMgr::retireGhost(LLViewerRegion* regionp, RegionGhosts& rg, Ghost& ghost, const char* why)
 {
-    if (ghost.mState != SSROC_GHOST_LIVE) return;
+    if (ghost.mState != SSTROC_GHOST_LIVE) return;
 
-    ghost.mState = SSROC_GHOST_RETIRED;
+    ghost.mState = SSTROC_GHOST_RETIRED;
     mLiveGhosts.erase(ghost.mFullID);
 
     // <SS:Nexii> ROC ONLY DESTROYS WHAT ROC INVENTED. A ghost that merely VALIDATED an entry the simulator itself wrote into the .slc is the simulator's object, made visible early - the bytes are its own and its existence was never ROC's claim to make. Killing one of those on a timer removes a real object from a real region, which is precisely what was happening: a terrain surround made visible while the agent stood in its region, then derezzed once the agent crossed the border, alt-cammable to point blank and simply not there, returning the moment the region was re-entered.
@@ -518,14 +518,14 @@ void SSROCGhostMgr::retireGhost(LLViewerRegion* regionp, RegionGhosts& rg, Ghost
         ++mMetrics.mReleasedValidated;
     }
 
-    LL_DEBUGS("SSROC") << "Retired ghost " << ghost.mFullID << " in region " << rg.mHandle << ": " << why << LL_ENDL;
+    LL_DEBUGS("SSTROC") << "Retired ghost " << ghost.mFullID << " in region " << rg.mHandle << ": " << why << LL_ENDL;
 }
 
-void SSROCGhostMgr::confirmGhost(RegionGhosts& rg, Ghost& ghost, U32 flags)
+void SSTROCGhostMgr::confirmGhost(RegionGhosts& rg, Ghost& ghost, U32 flags)
 {
-    if (ghost.mState != SSROC_GHOST_LIVE) return;
+    if (ghost.mState != SSTROC_GHOST_LIVE) return;
 
-    ghost.mState = SSROC_GHOST_CONFIRMED;
+    ghost.mState = SSTROC_GHOST_CONFIRMED;
     mLiveGhosts.erase(ghost.mFullID);
     ++mMetrics.mConfirmed;
 
@@ -537,10 +537,10 @@ void SSROCGhostMgr::confirmGhost(RegionGhosts& rg, Ghost& ghost, U32 flags)
         if (obj && !obj->isDead()) obj->loadFlags(restore);
     }
 
-    LL_DEBUGS("SSROC") << "Confirmed ghost " << ghost.mFullID << " in region " << rg.mHandle << LL_ENDL;
+    LL_DEBUGS("SSTROC") << "Confirmed ghost " << ghost.mFullID << " in region " << rg.mHandle << LL_ENDL;
 }
 
-void SSROCGhostMgr::sweepTTL(LLViewerRegion* regionp, RegionGhosts& rg, S32& budget)
+void SSTROCGhostMgr::sweepTTL(LLViewerRegion* regionp, RegionGhosts& rg, S32& budget)
 {
     const size_t n = rg.mGhosts.size();
     if (!n || budget <= 0) return;
@@ -559,7 +559,7 @@ void SSROCGhostMgr::sweepTTL(LLViewerRegion* regionp, RegionGhosts& rg, S32& bud
         ++rg.mTTLSweep;
         ++checked;
 
-        if (ghost.mState != SSROC_GHOST_LIVE) continue;
+        if (ghost.mState != SSTROC_GHOST_LIVE) continue;
         if (ghost.mDeadline > now) continue;
 
         retireGhost(regionp, rg, ghost, "ttl");
@@ -572,7 +572,7 @@ void SSROCGhostMgr::sweepTTL(LLViewerRegion* regionp, RegionGhosts& rg, S32& bud
 // Reconciliation
 // ---------------------------------------------------------------------------
 
-void SSROCGhostMgr::noteSimUpdate(LLViewerRegion* regionp, U32 local_id, U32 crc, U32 flags, const U8* blob, S32 blob_len)
+void SSTROCGhostMgr::noteSimUpdate(LLViewerRegion* regionp, U32 local_id, U32 crc, U32 flags, const U8* blob, S32 blob_len)
 {
     if (!regionp || mRegions.empty()) return;
 
@@ -581,7 +581,7 @@ void SSROCGhostMgr::noteSimUpdate(LLViewerRegion* regionp, U32 local_id, U32 crc
 
     // Mode-B shadow accounting, above the ghost lookup because in mode B there are no ghosts to look up. It reads the FullID the simulator itself put at blob offset zero and strikes it off the plan that was never painted; it changes nothing, decides nothing and paints nothing.
     // Gated on the PLANNED count rather than on the remaining set, or the denominator would stop counting the moment the last planned object arrived and "delivered 900 of 900 sightings" would read as total coverage of a region that in fact sent four thousand.
-    if (rgp->mShadowPlanned && blob && blob_len >= SSROC_BLOB_PREFIX_BYTES)
+    if (rgp->mShadowPlanned && blob && blob_len >= SSTROC_BLOB_PREFIX_BYTES)
     {
         ++rgp->mShadowSightings;
 
@@ -598,10 +598,10 @@ void SSROCGhostMgr::noteSimUpdate(LLViewerRegion* regionp, U32 local_id, U32 crc
     if (it == rgp->mByLocalID.end()) return;
 
     Ghost& ghost = rgp->mGhosts[it->second];
-    if (ghost.mState != SSROC_GHOST_LIVE) return;
+    if (ghost.mState != SSTROC_GHOST_LIVE) return;
 
     // Which object is the simulator actually talking about? A full update carries the answer in its blob. A bare ObjectUpdateCached probe carries no identity at all, so what reaches this is the entry's own description - and at this local id that entry is the one the ROC injected, which is exactly the identity being confirmed.
-    if (blob && blob_len >= SSROC_BLOB_PREFIX_BYTES)
+    if (blob && blob_len >= SSTROC_BLOB_PREFIX_BYTES)
     {
         LLUUID id;
         LLDataPackerBinaryBuffer dp(const_cast<U8*>(blob), blob_len);
@@ -610,7 +610,7 @@ void SSROCGhostMgr::noteSimUpdate(LLViewerRegion* regionp, U32 local_id, U32 crc
         if (id.notNull() && id != ghost.mFullID)
         {
             // The id was recycled onto a different object. That is neutral, not a refutation: KillObject carries no reason and a reused id says nothing about where the old object went. The stock code has already replaced the cache entry with the new object's, so only the stale visual is ours to remove - and the entry must be left alone.
-            ghost.mState = SSROC_GHOST_RETIRED;
+            ghost.mState = SSTROC_GHOST_RETIRED;
             mLiveGhosts.erase(ghost.mFullID);
 
             LLViewerObject* obj = gObjectList.findObject(ghost.mFullID);
@@ -630,7 +630,7 @@ void SSROCGhostMgr::noteSimUpdate(LLViewerRegion* regionp, U32 local_id, U32 crc
     confirmGhost(*rgp, ghost, flags);
 }
 
-void SSROCGhostMgr::noteKill(LLViewerRegion* regionp, U32 local_id, const LLUUID& full_id)
+void SSTROCGhostMgr::noteKill(LLViewerRegion* regionp, U32 local_id, const LLUUID& full_id)
 {
     if (!regionp || mRegions.empty()) return;
 
@@ -641,11 +641,11 @@ void SSROCGhostMgr::noteKill(LLViewerRegion* regionp, U32 local_id, const LLUUID
     if (it == rgp->mByLocalID.end()) return;
 
     Ghost& ghost = rgp->mGhosts[it->second];
-    if (ghost.mState != SSROC_GHOST_LIVE) return;
+    if (ghost.mState != SSTROC_GHOST_LIVE) return;
     if (full_id.notNull() && full_id != ghost.mFullID) return;
 
     // The stock kill handler is already doing the killing, both of the object and of the cache entry, so this only records that the ghost is gone.
-    ghost.mState = SSROC_GHOST_RETIRED;
+    ghost.mState = SSTROC_GHOST_RETIRED;
     mLiveGhosts.erase(ghost.mFullID);
     ++mMetrics.mKilled;
 
@@ -655,15 +655,15 @@ void SSROCGhostMgr::noteKill(LLViewerRegion* regionp, U32 local_id, const LLUUID
     if (rgp->mTrashed || rgp->mFirstInject == 0.0) return;
 
     const F64 now = (F64)LLTimer::getElapsedSeconds();
-    if (now - rgp->mFirstInject > SSROC_TRASH_WINDOW_SECS) return;
+    if (now - rgp->mFirstInject > SSTROC_TRASH_WINDOW_SECS) return;
 
-    static LLCachedControl<U32> trash_pct(gSavedSettings, "SSROCTrashThresholdPct", 20);
-    const U32 need = llmax(SSROC_TRASH_MIN_REFUTATIONS, (U32)(((U64)rgp->mInjected * (U64)(U32)trash_pct) / 100));
+    static LLCachedControl<U32> trash_pct(gSavedSettings, "SSTROCTrashThresholdPct", 20);
+    const U32 need = llmax(SSTROC_TRASH_MIN_REFUTATIONS, (U32)(((U64)rgp->mInjected * (U64)(U32)trash_pct) / 100));
 
     if (rgp->mRefutations >= need) trashRegion(regionp, *rgp);
 }
 
-void SSROCGhostMgr::trashRegion(LLViewerRegion* regionp, RegionGhosts& rg)
+void SSTROCGhostMgr::trashRegion(LLViewerRegion* regionp, RegionGhosts& rg)
 {
     rg.mTrashed = true;
     rg.mArmed   = false;
@@ -674,14 +674,14 @@ void SSROCGhostMgr::trashRegion(LLViewerRegion* regionp, RegionGhosts& rg)
     const F64 now = (F64)LLTimer::getElapsedSeconds();
     for (Ghost& ghost : rg.mGhosts)
     {
-        if (ghost.mState == SSROC_GHOST_LIVE) ghost.mDeadline = now;
+        if (ghost.mState == SSTROC_GHOST_LIVE) ghost.mDeadline = now;
     }
 
     mTrashedRegions.push_back(rg.mHandle);
 
-    LL_WARNS("SSROC") << "Region " << (regionp ? regionp->getName() : std::string("?")) << " (" << rg.mHandle << "): "
+    LL_WARNS("SSTROC") << "Region " << (regionp ? regionp->getName() : std::string("?")) << " (" << rg.mHandle << "): "
                       << rg.mRefutations << " of " << rg.mInjected
-                      << " ghosts were killed by the simulator within " << (S32)SSROC_TRASH_WINDOW_SECS
+                      << " ghosts were killed by the simulator within " << (S32)SSTROC_TRASH_WINDOW_SECS
                       << "s of arrival - the remembered region is gone, discarding its object ledger" << LL_ENDL;
 }
 
@@ -689,12 +689,12 @@ void SSROCGhostMgr::trashRegion(LLViewerRegion* regionp, RegionGhosts& rg)
 // Suppression
 // ---------------------------------------------------------------------------
 
-void SSROCGhostMgr::applySuppression(LLViewerObject* objectp)
+void SSTROCGhostMgr::applySuppression(LLViewerObject* objectp)
 {
     if (!objectp || mLiveGhosts.empty()) return;
     if (mLiveGhosts.find(objectp->getID()) == mLiveGhosts.end()) return;
 
-    static LLCachedControl<bool> suppress(gSavedSettings, "SSROCGhostSuppress", true);
+    static LLCachedControl<bool> suppress(gSavedSettings, "SSTROCGhostSuppress", true);
     if (!(bool)suppress) return;
 
     // A ghost is a guess about what is standing here, so it must not behave as though it were the object itself. Sound is the one that carries across a whole parcel and the one a user would notice from a demolished build; a spin is the other thing that reads as "this is alive" rather than "this is scenery".
@@ -704,7 +704,7 @@ void SSROCGhostMgr::applySuppression(LLViewerObject* objectp)
     objectp->setAngularVelocity(LLVector3::zero);
 
     // Selectability is a deliberate default-ON, against the general "a ghost must not behave like the object" rule, and it is settled owner decision 1 in doc/region_object_cache.md: in mode A a ghost sits at the simulator's own local id, so edit or right-click select reaches the real object and auto-culls a ghost that is no longer there. Under a future mode B the id would be one the simulator never issued, a grab would be nonsense on the wire and touch and sit would silently fail - so the switch exists now, defaulted to today's behaviour, rather than being invented under pressure later.
-    static LLCachedControl<bool> selectable(gSavedSettings, "SSROCGhostSelectable", true);
+    static LLCachedControl<bool> selectable(gSavedSettings, "SSTROCGhostSelectable", true);
     if (!(bool)selectable) objectp->mbCanSelect = false;
 }
 
@@ -712,7 +712,7 @@ void SSROCGhostMgr::applySuppression(LLViewerObject* objectp)
 // .slc isolation
 // ---------------------------------------------------------------------------
 
-U32 SSROCGhostMgr::purgeInjectedEntries(U64 handle, LLVOCacheEntry::vocache_entry_map_t& cache_map)
+U32 SSTROCGhostMgr::purgeInjectedEntries(U64 handle, LLVOCacheEntry::vocache_entry_map_t& cache_map)
 {
     auto it = mPendingPurge.find(handle);
     if (it == mPendingPurge.end()) return 0;
@@ -732,7 +732,7 @@ U32 SSROCGhostMgr::purgeInjectedEntries(U64 handle, LLVOCacheEntry::vocache_entr
 // Per-frame work
 // ---------------------------------------------------------------------------
 
-void SSROCGhostMgr::tick()
+void SSTROCGhostMgr::tick()
 {
     if (!enabled())
     {
@@ -755,15 +755,15 @@ void SSROCGhostMgr::tick()
         {
             for (const Ghost& ghost : it->second.mGhosts)
             {
-                if (ghost.mState == SSROC_GHOST_LIVE) mLiveGhosts.erase(ghost.mFullID);
+                if (ghost.mState == SSTROC_GHOST_LIVE) mLiveGhosts.erase(ghost.mFullID);
             }
             it = mRegions.erase(it);
         }
     }
     if (mRegions.empty()) return;
 
-    static LLCachedControl<U32> per_frame(gSavedSettings, "SSROCInjectPerFrame", 200);
-    static LLCachedControl<F32> ms_per_frame(gSavedSettings, "SSROCInjectMsPerFrame", 2.0f);
+    static LLCachedControl<U32> per_frame(gSavedSettings, "SSTROCInjectPerFrame", 200);
+    static LLCachedControl<F32> ms_per_frame(gSavedSettings, "SSTROCInjectMsPerFrame", 2.0f);
 
     // Two budgets, both enforced. The object count keeps a cheap frame from injecting the whole region at once during the teleport screen, where the stock creation throttle is deliberately cancelled and would not stop it; the millisecond ceiling is what actually protects the frame when individual injections turn out to be expensive.
     S32       budget    = (S32)llmax((U32)1, (U32)per_frame);
@@ -776,7 +776,7 @@ void SSROCGhostMgr::tick()
     if (agent_region)
     {
         // Arming needs BOTH the handshake, which alone says whether the stored local ids still mean anything, and the disk read, which alone says whether there is anything to paint. The two race in both directions and the handshake usually wins on a large file or a busy worker pool, so waiting on the handshake alone wrote a loaded region off as "no file" for the whole visit. The wait is bounded rather than unbounded because a read that never completes must not leave the region permanently unexplained.
-        static LLCachedControl<F32> arm_wait(gSavedSettings, "SSROCGhostArmWaitSecs", 8.0f);
+        static LLCachedControl<F32> arm_wait(gSavedSettings, "SSTROCGhostArmWaitSecs", 8.0f);
 
         RegionGhosts* rgp = stateFor(agent_region->getHandle());
         if (rgp && rgp->mHaveHandshake && !rgp->mPlanBuilt)
@@ -806,7 +806,7 @@ void SSROCGhostMgr::tick()
             if (rg.mNextPlan >= rg.mPlan.size())
             {
                 rg.mArmed = false;
-                LL_INFOS("SSROC") << "Region " << rg.mHandle << ": ghost injection complete, "
+                LL_INFOS("SSTROC") << "Region " << rg.mHandle << ": ghost injection complete, "
                                   << rg.mInjected << " of " << rg.mPlan.size() << " planned objects painted" << LL_ENDL;
             }
         }
@@ -825,15 +825,15 @@ void SSROCGhostMgr::tick()
     }
 }
 
-std::string SSROCGhostMgr::metricsString() const
+std::string SSTROCGhostMgr::metricsString() const
 {
     // The outcome histogram is the headline, not a footnote: the single most valuable question this feature can answer at the end of a session is "of the regions you entered, how many declined and for what reason", and it is the question the old summary was structurally unable to answer.
     std::string outcomes;
-    for (U8 i = 0; i < SSROC_ARM_COUNT; ++i)
+    for (U8 i = 0; i < SSTROC_ARM_COUNT; ++i)
     {
         if (!mMetrics.mOutcomes[i]) continue;
         if (!outcomes.empty()) outcomes += " ";
-        outcomes += llformat("%s=%u", ssROCArmOutcomeName(i), mMetrics.mOutcomes[i]);
+        outcomes += llformat("%s=%u", sstROCArmOutcomeName(i), mMetrics.mOutcomes[i]);
     }
     if (outcomes.empty()) outcomes = "none";
 
@@ -848,49 +848,49 @@ std::string SSROCGhostMgr::metricsString() const
 // Stock entry points
 // ---------------------------------------------------------------------------
 
-void ssROCGhostTick()
+void sstROCGhostTick()
 {
-    if (!SSROCGhostMgr::instanceExists()) return;
-    SSROCGhostMgr::instance().tick();
+    if (!SSTROCGhostMgr::instanceExists()) return;
+    SSTROCGhostMgr::instance().tick();
 }
 
-void ssROCGhostNoteKill(LLViewerRegion* regionp, U32 local_id, const LLUUID& full_id)
+void sstROCGhostNoteKill(LLViewerRegion* regionp, U32 local_id, const LLUUID& full_id)
 {
-    if (!regionp || !SSROCGhostMgr::instanceExists()) return;
-    SSROCGhostMgr::instance().noteKill(regionp, local_id, full_id);
+    if (!regionp || !SSTROCGhostMgr::instanceExists()) return;
+    SSTROCGhostMgr::instance().noteKill(regionp, local_id, full_id);
 }
 
-bool ssROCRefuseCacheMiss(U32 local_id)
+bool sstROCRefuseCacheMiss(U32 local_id)
 {
-    if (local_id < SSROC_SYNTH_ID_FLOOR) return false;
+    if (local_id < SSTROC_SYNTH_ID_FLOOR) return false;
 
     // Reached only if a grid starts allocating in the range this fork reserved, which is a fact worth one loud line rather than a silent drop. Warned once per session and counted thereafter, because the caller is on the object update path and a per-object warning would be its own denial of service.
     static bool warned = false;
     if (!warned)
     {
         warned = true;
-        LL_WARNS("SSROC") << "Refusing to queue a cache miss for local id " << local_id
+        LL_WARNS("SSTROC") << "Refusing to queue a cache miss for local id " << local_id
                           << ": it falls in the range the region object cache reserves, so this grid's id allocation no longer matches what the reservation assumed" << LL_ENDL;
     }
 
-    if (SSROCGhostMgr::instanceExists()) SSROCGhostMgr::instance().noteRefusedCacheMiss();
+    if (SSTROCGhostMgr::instanceExists()) SSTROCGhostMgr::instance().noteRefusedCacheMiss();
     return true;
 }
 
-void ssROCGhostSuppress(LLViewerObject* objectp)
+void sstROCGhostSuppress(LLViewerObject* objectp)
 {
-    if (!objectp || !SSROCGhostMgr::instanceExists()) return;
-    SSROCGhostMgr::instance().applySuppression(objectp);
+    if (!objectp || !SSTROCGhostMgr::instanceExists()) return;
+    SSTROCGhostMgr::instance().applySuppression(objectp);
 }
 
-void ssROCPurgeInjectedEntries(LLViewerRegion* regionp, LLVOCacheEntry::vocache_entry_map_t& cache_map)
+void sstROCPurgeInjectedEntries(LLViewerRegion* regionp, LLVOCacheEntry::vocache_entry_map_t& cache_map)
 {
-    if (!regionp || cache_map.empty() || !SSROCGhostMgr::instanceExists()) return;
+    if (!regionp || cache_map.empty() || !SSTROCGhostMgr::instanceExists()) return;
 
-    const U32 removed = SSROCGhostMgr::instance().purgeInjectedEntries(regionp->getHandle(), cache_map);
+    const U32 removed = SSTROCGhostMgr::instance().purgeInjectedEntries(regionp->getHandle(), cache_map);
     if (removed)
     {
-        LL_INFOS("SSROC") << "Withheld " << removed << " unconfirmed cache entries from the object cache file for region "
+        LL_INFOS("SSTROC") << "Withheld " << removed << " unconfirmed cache entries from the object cache file for region "
                           << regionp->getHandle() << LL_ENDL;
     }
 }

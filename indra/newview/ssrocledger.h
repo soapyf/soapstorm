@@ -32,9 +32,9 @@ class LLVOCacheEntry;
 // ESSROCBlockedBy and the promotion verdict itself now live in ssroccache.h, beside the record they are written onto: the decision is a pure function of one record and one set of thresholds, and keeping it here made it reachable only by a build of the whole viewer. The ledger owns WHEN it runs, what the region contributes to it and what is done with the answer.
 
 // Everything the ledger needs out of a cached object update, read offline from the byte-identical blob at fixed offsets. The fixed prefix runs 0..83 and every field below lives inside it, so no variable-length walk is needed to record an object.
-struct SSROCBlobFacts
+struct SSTROCBlobFacts
 {
-    SSROCBlobFacts();
+    SSTROCBlobFacts();
 
     LLUUID      mFullID;
     LLUUID      mOwnerID;
@@ -49,35 +49,35 @@ struct SSROCBlobFacts
 };
 
 // Parse the fixed prefix. Returns false on a short or empty blob rather than reporting zeroes as facts.
-bool ssROCParseBlob(const U8* blob, S32 len, SSROCBlobFacts& out);
+bool sstROCParseBlob(const U8* blob, S32 len, SSTROCBlobFacts& out);
 
 // Hard disqualifiers, evaluated BEFORE any score so a bonus can never resurrect a moving object.
-bool ssROCIsDisqualified(const SSROCBlobFacts& facts, U32 update_flags, S32 blob_len);
+bool sstROCIsDisqualified(const SSTROCBlobFacts& facts, U32 update_flags, S32 blob_len);
 
 // Mine asset UUIDs out of a promoted record's blob for the [MANIFEST] section. Sculpt maps, spotlight textures and GLTF material ids only - diffuse TextureEntry mining is deliberately out of Phase 2a, see the comment on the implementation.
-void ssROCMineAssets(const std::vector<U8>& blob, std::vector<LLUUID>& out);
+void sstROCMineAssets(const std::vector<U8>& blob, std::vector<LLUUID>& out);
 
 // The two Stage A hooks, called from llviewerregion.cpp. Free functions rather than members so the stock file needs one include and one line, and so the whole feature costs a single predictable branch when it is off.
-void ssROCNoteCacheUpdate(LLViewerRegion* regionp, U32 local_id, U32 crc, U32 flags, LLDataPackerBinaryBuffer& dp);
-void ssROCNoteCacheProbe(LLViewerRegion* regionp, U32 local_id, U32 crc, U32 flags, LLVOCacheEntry* entry);
+void sstROCNoteCacheUpdate(LLViewerRegion* regionp, U32 local_id, U32 crc, U32 flags, LLDataPackerBinaryBuffer& dp);
+void sstROCNoteCacheProbe(LLViewerRegion* regionp, U32 local_id, U32 crc, U32 flags, LLVOCacheEntry* entry);
 
-class SSROCLedger : public LLSingleton<SSROCLedger>
+class SSTROCLedger : public LLSingleton<SSTROCLedger>
 {
-    LLSINGLETON(SSROCLedger);
-    ~SSROCLedger();
+    LLSINGLETON(SSTROCLedger);
+    ~SSTROCLedger();
 
 public:
-    // LLWorld::addRegion, via SSROCAuxMgr. Starts tracking and connects the agent-region clock on first use.
+    // LLWorld::addRegion, via SSTROCAuxMgr. Starts tracking and connects the agent-region clock on first use.
     void onRegionAdded(LLViewerRegion* regionp);
 
     // The aux manager's async load completion, so the ledger starts from the record set already on disk instead of a blank slate.
-    void onRegionFileLoaded(U64 handle, SSROCFilePtr file);
+    void onRegionFileLoaded(U64 handle, SSTROCFilePtr file);
 
-    // LLViewerRegion::unpackRegionHandshake, via SSROCAuxMgr. The ledger wants the CacheID for a different reason than the ghost manager does: the file stores ONE CacheID for a whole record set, so a visit whose id changed leaves the file carrying the new id beside records still keyed to the old one, and only the records the simulator re-mentioned that visit are actually current. Without marking the rest, the visit AFTER a restart reads as mode A and would paint remembered objects at ids that belong to somebody else.
+    // LLViewerRegion::unpackRegionHandshake, via SSTROCAuxMgr. The ledger wants the CacheID for a different reason than the ghost manager does: the file stores ONE CacheID for a whole record set, so a visit whose id changed leaves the file carrying the new id beside records still keyed to the old one, and only the records the simulator re-mentioned that visit are actually current. Without marking the rest, the visit AFTER a restart reads as mode A and would paint remembered objects at ids that belong to somebody else.
     void onRegionHandshake(LLViewerRegion* regionp, const LLUUID& cache_id);
 
-    // LLWorld::removeRegion, via SSROCAuxMgr, before anything is torn down. Runs the promotion pass and merges the ledger into the outgoing file. Returns true when it contributed records, so the aux manager knows the save is worth queueing even if terrain capture refused.
-    bool onRegionRemoved(LLViewerRegion* regionp, SSROCRegionFile& file);
+    // LLWorld::removeRegion, via SSTROCAuxMgr, before anything is torn down. Runs the promotion pass and merges the ledger into the outgoing file. Returns true when it contributed records, so the aux manager knows the save is worth queueing even if terrain capture refused.
+    bool onRegionRemoved(LLViewerRegion* regionp, SSTROCRegionFile& file);
 
     // gAgent's region-changed signal. Stops the dwell clock on the region being left and starts it on the one being entered.
     void onAgentRegionChanged();
@@ -90,7 +90,7 @@ public:
     // Fill a region's protocol object cache from this visit's record set, in place of reading the .slc. `sink` is called once per seedable record, freshest first, and returns true when it actually created an entry: a local id the live stream has already claimed is refused there, which is the live-stream-always-wins rule rather than an error.
     //
     // The ledger is the right source rather than the raw file because it is the only copy that has had the epoch pass applied to it - the file on disk carries the marks from the visit that wrote it, and the marks that matter for THIS visit were decided when the handshake and the disk read had both landed.
-    U32 seedObjectCache(U64 handle, U32 max_seed, const std::function<bool(const SSROCRecord&)>& sink, SSROCSeedStats& stats, U8& outcome);
+    U32 seedObjectCache(U64 handle, U32 max_seed, const std::function<bool(const SSTROCRecord&)>& sink, SSTROCSeedStats& stats, U8& outcome);
 
     // Stage A. Called from the two llviewerregion.cpp hooks after the free functions above have cleared the enabled gate.
     void noteSighting(LLViewerRegion* regionp, U32 local_id, U32 crc, U32 flags, const U8* blob, S32 blob_len);
@@ -136,21 +136,21 @@ private:
         U32     mOwnerLookups;
         U32     mPromotedThisVisit;   // records that became promoted during this visit's scoring pass, so the exit path can skip re-mining an unchanged manifest
 
-        // Transient per-record state, kept parallel to mRecords rather than on SSROCRecord so nothing session-scoped ever reaches disk.
+        // Transient per-record state, kept parallel to mRecords rather than on SSTROCRecord so nothing session-scoped ever reaches disk.
         struct Live
         {
             U32 mParentLocalID;
             U8  mNoted;               // confirmed at least once this visit, so entries and days are counted exactly once
         };
 
-        std::vector<SSROCRecord>        mRecords;
+        std::vector<SSTROCRecord>        mRecords;
         std::vector<Live>               mLive;
         std::unordered_map<LLUUID, U32> mByFullID;
         std::unordered_map<U32, U32>    mByLocalID;
     };
 
     RegionState* stateFor(U64 handle);
-    U32  addRecord(RegionState& rs, const SSROCBlobFacts& facts, U32 flags, const U8* blob, S32 blob_len);
+    U32  addRecord(RegionState& rs, const SSTROCBlobFacts& facts, U32 flags, const U8* blob, S32 blob_len);
     void confirmRecord(RegionState& rs, U32 index, U32 local_id, U32 crc, U32 flags, U64 now);
 
     // Owner classification, memoised for the whole process. Moles repeat across the entire grid, so after the first mainland region this answers without issuing a lookup at all.
@@ -161,8 +161,8 @@ private:
     void applyIDEpoch(RegionState& rs);
 
     void runPromotion(LLViewerRegion* regionp, RegionState& rs);
-    F32  scoreRecord(const SSROCRecord& rec) const;
-    bool hasImmunity(LLViewerRegion* regionp, const RegionState& rs, const SSROCRecord& rec) const;
+    F32  scoreRecord(const SSTROCRecord& rec) const;
+    bool hasImmunity(LLViewerRegion* regionp, const RegionState& rs, const SSTROCRecord& rec) const;
     void flushDwell();
 
     std::map<U64, RegionState>       mRegions;

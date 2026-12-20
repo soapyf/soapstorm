@@ -1158,7 +1158,7 @@ void handlePlayBentoIdleAnimationChanged(const LLSD& newValue)
 // <FS:Ansariel> Better asset cache size control
 void handleDiskCacheSizeChanged(const LLSD& newValue)
 {
-    // <SS:Nexii> Routed through the budget arbiter rather than straight at LLDiskCache, because FSDiskCacheSize is one share of CacheSize now instead of a number of its own. With SSStrataBudgetEnforce off - which is how it ships - the arbiter hands back exactly FSDiskCacheSize * 1 MB, so this does what it always did and additionally logs what the total WOULD have handed out. See doc/strata.md.
+    // <SS:Nexii> Routed through the budget arbiter rather than straight at LLDiskCache, because FSDiskCacheSize is one share of CacheSize now instead of a number of its own. With SSTStrataBudgetEnforce off - which is how it ships - the arbiter hands back exactly FSDiskCacheSize * 1 MB, so this does what it always did and additionally logs what the total WOULD have handed out. See doc/strata.md.
     ssBudgetApply("FSDiskCacheSize changed");
     // </SS:Nexii>
 }
@@ -1362,9 +1362,9 @@ static bool handleSSSqueezeEnabledChanged(const LLSD& newvalue)
 // <SS:PBRControls>
 void ss_pbr_controls_refresh()
 {
-    bool pbr_enabled = gSavedSettings.getBOOL("SSPBREnabled");
-    bool pbr_materials = gSavedSettings.getBOOL("SSPBRMaterialsEnabled");
-    bool smart_fallback = gSavedSettings.getBOOL("SSPBRSmartFallback");
+    bool pbr_enabled = gSavedSettings.getBOOL("SSTPBREnabled");
+    bool pbr_materials = gSavedSettings.getBOOL("SSTPBRMaterialsEnabled");
+    bool smart_fallback = gSavedSettings.getBOOL("SSTPBRSmartFallback");
 
     LLTextureEntry::sEnablePBRMaterials = pbr_enabled && pbr_materials;
     LLViewerObject::sSmartPBRFallback = smart_fallback;
@@ -1413,7 +1413,7 @@ void settings_setup_listeners()
     setting_setup_signal_listener(gSavedSettings, "RenderSpecularExponent", handleLUTBufferChanged);
     setting_setup_signal_listener(gSavedSettings, "RenderAnisotropicLevel", handleAnisotropicFilteringChanged);
     gSavedSettings.getControl("RenderAnisotropicLevel")->getValidateSignal()->connect(boost::bind(&validateAnisotropicFiltering, _2));
-    setting_setup_signal_listener(gSavedSettings, "SSAlphaMaskTrustedDiscard", handleSSAlphaMaskTrustedDiscardChanged); // <SS:Nexii/>
+    setting_setup_signal_listener(gSavedSettings, "SSTAlphaMaskTrustedDiscard", handleSSAlphaMaskTrustedDiscardChanged); // <SS:Nexii/>
     setting_setup_signal_listener(gSavedSettings, "RenderShadowResolutionScale", handleShadowsResized);
     setting_setup_signal_listener(gSavedSettings, "RenderGlow", handleReleaseGLBufferChanged);
     setting_setup_signal_listener(gSavedSettings, "RenderGlow", handleSetShaderChanged);
@@ -1677,12 +1677,12 @@ void settings_setup_listeners()
 
     // <FS:Ansariel> Better asset cache size control
     setting_setup_signal_listener(gSavedSettings, "FSDiskCacheSize", handleDiskCacheSizeChanged);
-    // <SS:Nexii> The rest of the shares the budget arbiter divides. CacheSize is in the list because it is the pot itself, and SSStrataBudgetEnforce is in it because flipping the switch has to take effect - and be logged - while the owner is watching, not at the next restart.
+    // <SS:Nexii> The rest of the shares the budget arbiter divides. CacheSize is in the list because it is the pot itself, and SSTStrataBudgetEnforce is in it because flipping the switch has to take effect - and be logged - while the owner is watching, not at the next restart.
     setting_setup_signal_listener(gSavedSettings, "CacheSize", handleCacheBudgetChanged);
-    setting_setup_signal_listener(gSavedSettings, "SSStrataBudgetEnforce", handleCacheBudgetChanged);
-    setting_setup_signal_listener(gSavedSettings, "SSStrataAssetCachePercent", handleCacheBudgetChanged);
-    setting_setup_signal_listener(gSavedSettings, "SSSqueezeCachePercent", handleCacheBudgetChanged);
-    setting_setup_signal_listener(gSavedSettings, "SSBC7CacheSize", handleCacheBudgetChanged);
+    setting_setup_signal_listener(gSavedSettings, "SSTStrataBudgetEnforce", handleCacheBudgetChanged);
+    setting_setup_signal_listener(gSavedSettings, "SSTStrataAssetCachePercent", handleCacheBudgetChanged);
+    setting_setup_signal_listener(gSavedSettings, "SSTSqueezeCachePercent", handleCacheBudgetChanged);
+    setting_setup_signal_listener(gSavedSettings, "SSTBC7CacheSize", handleCacheBudgetChanged);
     // </SS:Nexii>
     // <FS:Beq> Better asset cache purge control
     setting_setup_signal_listener(gSavedSettings, "FSDiskCacheHighWaterPercent", handleDiskCacheHighWaterPctChanged);
@@ -1696,32 +1696,32 @@ void settings_setup_listeners()
     // </FS:Zi>
 
     // <SS:Nexii>
-    setting_setup_signal_listener(gSavedSettings, "SSSqueezeEnabled", handleSSSqueezeEnabledChanged);
+    setting_setup_signal_listener(gSavedSettings, "SSTSqueezeEnabled", handleSSSqueezeEnabledChanged);
     // The encode side keeps its own snapshot of these two, because it is read from the texture fetch thread. Without a listener they would only ever take effect at the next login, which for a feature that ships off is indistinguishable from not working.
-    setting_setup_signal_listener(gSavedSettings, "SSSqueezeBackgroundEncode", handleSSSqueezeEnabledChanged);
-    setting_setup_signal_listener(gSavedSettings, "SSSqueezeMinTextureSize", handleSSSqueezeEnabledChanged);
+    setting_setup_signal_listener(gSavedSettings, "SSTSqueezeBackgroundEncode", handleSSSqueezeEnabledChanged);
+    setting_setup_signal_listener(gSavedSettings, "SSTSqueezeMinTextureSize", handleSSSqueezeEnabledChanged);
     // The read side keeps its own snapshot too, and for the same reason the encode side does: both gates are refreshed from ss_squeeze_refresh_enabled so they can never disagree about whether the feature is on.
-    setting_setup_signal_listener(gSavedSettings, "SSSqueezeReadEnabled", handleSSSqueezeEnabledChanged);
-    setting_setup_signal_listener(gSavedSettings, "SSSqueezeSelfTest", handleSSSqueezeSelfTest);
-    // <SS:Nexii> Squeeze promotion - the four settings the fill engine reads, listened for so the preferences checkboxes take effect the moment they are ticked. SSSqueezeNetworkPromote in particular had a checkbox and no reader at all, which is worse than having no control: it told the user their bandwidth was being spent, or not spent, on the strength of a setting nothing consulted.
-    setting_setup_signal_listener(gSavedSettings, "SSSqueezePromote", handleSSSqueezeEnabledChanged);
-    setting_setup_signal_listener(gSavedSettings, "SSSqueezeNetworkPromote", handleSSSqueezeEnabledChanged);
+    setting_setup_signal_listener(gSavedSettings, "SSTSqueezeReadEnabled", handleSSSqueezeEnabledChanged);
+    setting_setup_signal_listener(gSavedSettings, "SSTSqueezeSelfTest", handleSSSqueezeSelfTest);
+    // <SS:Nexii> Squeeze promotion - the four settings the fill engine reads, listened for so the preferences checkboxes take effect the moment they are ticked. SSTSqueezeNetworkPromote in particular had a checkbox and no reader at all, which is worse than having no control: it told the user their bandwidth was being spent, or not spent, on the strength of a setting nothing consulted.
+    setting_setup_signal_listener(gSavedSettings, "SSTSqueezePromote", handleSSSqueezeEnabledChanged);
+    setting_setup_signal_listener(gSavedSettings, "SSTSqueezeNetworkPromote", handleSSSqueezeEnabledChanged);
     // <SS:Nexii/> Squeeze adaptive quality - both of these used to need a restart, because quality was baked into the encoder version and changing it wiped the store. It is a per-record field now, so pinning a profile or unpinning it takes effect on the very next texture and costs nothing already written.
-    setting_setup_signal_listener(gSavedSettings, "SSSqueezeEncodeQuality", handleSSSqueezeEnabledChanged);
-    setting_setup_signal_listener(gSavedSettings, "SSSqueezeUpgradeIdle", handleSSSqueezeEnabledChanged);
+    setting_setup_signal_listener(gSavedSettings, "SSTSqueezeEncodeQuality", handleSSSqueezeEnabledChanged);
+    setting_setup_signal_listener(gSavedSettings, "SSTSqueezeUpgradeIdle", handleSSSqueezeEnabledChanged);
     // <SS:Nexii> Squeeze region manifests - the three settings the arrival warm-up reads, listened for so the feature can be switched off mid-session without a restart, exactly as every other Squeeze gate can.
-    setting_setup_signal_listener(gSavedSettings, "SSSqueezeManifests", handleSSSqueezeEnabledChanged);
-    setting_setup_signal_listener(gSavedSettings, "SSSqueezeManifestWarmMB", handleSSSqueezeEnabledChanged);
-    setting_setup_signal_listener(gSavedSettings, "SSSqueezeManifestWarmDiscard", handleSSSqueezeEnabledChanged);
+    setting_setup_signal_listener(gSavedSettings, "SSTSqueezeManifests", handleSSSqueezeEnabledChanged);
+    setting_setup_signal_listener(gSavedSettings, "SSTSqueezeManifestWarmMB", handleSSSqueezeEnabledChanged);
+    setting_setup_signal_listener(gSavedSettings, "SSTSqueezeManifestWarmDiscard", handleSSSqueezeEnabledChanged);
     // </SS:Nexii>
     // </SS:Nexii>
     // </SS:Nexii>
 
     // <SS:PBRControls>
-    setting_setup_signal_listener(gSavedSettings, "SSPBREnabled", handleSSPBRSettingsChanged);
-    setting_setup_signal_listener(gSavedSettings, "SSPBRMaterialsEnabled", handleSSPBRSettingsChanged);
-    setting_setup_signal_listener(gSavedSettings, "SSPBRSmartFallback", handleSSPBRSettingsChanged);
-    setting_setup_signal_listener(gSavedSettings, "SSPBRClassicLighting", handleSSPBRSettingsChanged);
+    setting_setup_signal_listener(gSavedSettings, "SSTPBREnabled", handleSSPBRSettingsChanged);
+    setting_setup_signal_listener(gSavedSettings, "SSTPBRMaterialsEnabled", handleSSPBRSettingsChanged);
+    setting_setup_signal_listener(gSavedSettings, "SSTPBRSmartFallback", handleSSPBRSettingsChanged);
+    setting_setup_signal_listener(gSavedSettings, "SSTPBRClassicLighting", handleSSPBRSettingsChanged);
     // </SS:PBRControls>
 }
 

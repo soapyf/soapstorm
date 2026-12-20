@@ -1317,8 +1317,8 @@ void LLViewerFetchedTexture::init(bool firstinit)
     mLastCallBackActiveTime = 0.f;
     mForceCallbackFetch = false;
 
-    // <SS:Nexii> Squeeze - reset on re-init as well as first init, because a texture that is re-initialised has thrown away its GL texture and any residency claim along with it. The live gauge is not adjusted here: init() runs before anything could have been counted, and every route that loses an established residency goes through ssBC7LeaveResidency.
-    mSSBC7Residency      = (U8)SSBC7_RES_NONE;
+    // <SS:Nexii> Squeeze - reset on re-init as well as first init, because a texture that is re-initialised has thrown away its GL texture and any residency claim along with it. The live gauge is not adjusted here: init() runs before anything could have been counted, and every route that loses an established residency goes through sstBC7LeaveResidency.
+    mSSBC7Residency      = (U8)SSTBC7_RES_NONE;
     mSSBC7DeclineReason  = 0;
     mSSBC7ServedDiscard  = -1;
     if (firstinit) mSSBC7ExplicitFormat = false;
@@ -1341,8 +1341,8 @@ LLViewerFetchedTexture::~LLViewerFetchedTexture()
     }
 
     // <SS:Nexii> Squeeze - a resident texture that is simply deleted rather than destroyed still has to give its share of the live video-memory gauge back, or the gauge drifts upward for the whole session. dropCompressedFormat is not called here: the LLImageGL is about to be released with it.
-    ssBC7ReleaseGauge();
-    mSSBC7Residency = (U8)SSBC7_RES_NONE;
+    sstBC7ReleaseGauge();
+    mSSBC7Residency = (U8)SSTBC7_RES_NONE;
     // </SS:Nexii>
 
     cleanup();
@@ -1392,7 +1392,7 @@ void LLViewerFetchedTexture::loadFromFastCache()
     mInFastCacheList = false;
 
     // <SS:Nexii> Squeeze - a fast cache hit is a 16x16 raw that goes straight to addToCreateTexture, which would clobber a BC7 upload that already landed with a thumbnail. Enrolment is suppressed at creation time when the store has a record, so reaching here while on the ladder means the two raced; the thumbnail is worth nothing next to what is already resident.
-    if (mSSBC7Residency == (U8)SSBC7_RES_RESIDENT || mSSBC7Residency == (U8)SSBC7_RES_READING)
+    if (mSSBC7Residency == (U8)SSTBC7_RES_RESIDENT || mSSBC7Residency == (U8)SSTBC7_RES_READING)
     {
         return;
     }
@@ -1533,11 +1533,11 @@ void LLViewerFetchedTexture::destroyTexture()
     }
 
     // <SS:Nexii> Squeeze - the GL texture is going away, so the residency claim and its share of the live video-memory gauge go with it; otherwise the gauge is a high-water mark and every texture the memory governor reclaims is still counted as saving something.
-    if (mSSBC7Residency == (U8)SSBC7_RES_RESIDENT)
+    if (mSSBC7Residency == (U8)SSTBC7_RES_RESIDENT)
     {
-        ssBC7LeaveResidency((U8)SSBC7_SERVE_UPGRADED, "the GL texture is being destroyed");
+        sstBC7LeaveResidency((U8)SSTBC7_SERVE_UPGRADED, "the GL texture is being destroyed");
         // The record is still on disk and still good, so the next time this texture is wanted the ladder should be free to serve it again rather than sitting at DECLINED forever.
-        ssBC7SetResidency((U8)SSBC7_RES_HIT_KNOWN);
+        sstBC7SetResidency((U8)SSTBC7_RES_HIT_KNOWN);
     }
     // </SS:Nexii>
 
@@ -1560,7 +1560,7 @@ void LLViewerFetchedTexture::addToCreateTexture()
         && (isForSculptOnly() || getDiscardLevel() < 0 || getDiscardLevel() > mRawDiscardLevel
             || getComponents() != mRawImage->getComponents()))
     {
-        ssBC7LeaveResidency((U8)SSBC7_SERVE_UPGRADED, "an uncompressed image is replacing the BC7 resident");
+        sstBC7LeaveResidency((U8)SSTBC7_SERVE_UPGRADED, "an uncompressed image is replacing the BC7 resident");
         mGLTexturep->dropCompressedFormat("an uncompressed image is replacing the BC7 resident");
     }
     // </SS:Nexii>
@@ -1636,7 +1636,7 @@ bool LLViewerFetchedTexture::preCreateTexture(S32 usename/*= 0*/)
     // <SS:Nexii> Squeeze - the same edge addToCreateTexture declares, and the point past which nothing else gets a say. createTexture() itself can run on the LLImageGL worker thread, so the format transition has to be settled here, on the main thread, before anything is posted. Keyed on the GL texture for the same reason as above.
     if (mGLTexturep.notNull() && mGLTexturep->getPrimaryFormat() != 0 && mGLTexturep->isCompressed())
     {
-        ssBC7LeaveResidency((U8)SSBC7_SERVE_UPGRADED, "preCreateTexture is about to upload an uncompressed image");
+        sstBC7LeaveResidency((U8)SSTBC7_SERVE_UPGRADED, "preCreateTexture is about to upload an uncompressed image");
         mGLTexturep->dropCompressedFormat("preCreateTexture is about to upload an uncompressed image");
     }
     // </SS:Nexii>
@@ -1780,7 +1780,7 @@ bool LLViewerFetchedTexture::createTexture(S32 usename/*= 0*/)
 }
 
 // <SS:Nexii> Squeeze - the BC7 read path's half of the create cycle, see doc/viewer/super_compressed_textures.md
-bool LLViewerFetchedTexture::ssBC7NeedsRawCallback() const
+bool LLViewerFetchedTexture::sstBC7NeedsRawCallback() const
 {
     for (const LLLoadedCallbackEntry* entryp : mLoadedCallbackList)
     {
@@ -1790,7 +1790,7 @@ bool LLViewerFetchedTexture::ssBC7NeedsRawCallback() const
 }
 
 // The sibling of createTexture() above. Everything here is main thread and every step is load bearing; the order in particular is the upload contract, proven in sssqueezedebug.cpp's self test before this path existed.
-bool LLViewerFetchedTexture::ssBC7UploadFromStore(const U8* data_in, S32 serve_discard, S32 full_width, S32 full_height, S32 src_components, S32 mip_count, bool alpha_is_mask,
+bool LLViewerFetchedTexture::sstBC7UploadFromStore(const U8* data_in, S32 serve_discard, S32 full_width, S32 full_height, S32 src_components, S32 mip_count, bool alpha_is_mask,
                                                   const U8* pick_mask, U32 pick_mask_bytes)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
@@ -1824,7 +1824,7 @@ bool LLViewerFetchedTexture::ssBC7UploadFromStore(const U8* data_in, S32 serve_d
         return false;
     }
 
-    // THE upload contract. ssBC7EncMipCount halves while both axes are >= 2 capped at six; LLImageGL::setSize counts while both are > 1 capped at MAX_DISCARD_LEVEL. They agree for every power of two this store will ever hold, and a disagreement is a silent read past the payload rather than anything GL would complain about - so it is checked here rather than assumed.
+    // THE upload contract. sstBC7EncMipCount halves while both axes are >= 2 capped at six; LLImageGL::setSize counts while both are > 1 capped at MAX_DISCARD_LEVEL. They agree for every power of two this store will ever hold, and a disagreement is a silent read past the payload rather than anything GL would complain about - so it is checked here rather than assumed.
     if (glimage->getMaxDiscardLevel() + 1 != mip_count)
     {
         LL_WARNS("Squeeze") << "BC7 upload of " << mID << " refused: stored chain has " << mip_count
@@ -1919,18 +1919,18 @@ void LLViewerFetchedTexture::ssSyncAlphaMaskVerdict()
 // </SS:Nexii>
 
 // The only place this texture's contribution to the live video-memory gauge is given back. Keyed on the recorded byte count rather than on the ladder state, because a resident whose re-serve read fails passes through READING on the way to DECLINED and a ladder-keyed release would miss exactly that case.
-void LLViewerFetchedTexture::ssBC7ReleaseGauge()
+void LLViewerFetchedTexture::sstBC7ReleaseGauge()
 {
     if (mSSBC7ServedBytes == 0) return;
 
-    ssBC7ServeNoteResidencyLost(mSSBC7ServedBytes, mSSBC7SavedBytes);
+    sstBC7ServeNoteResidencyLost(mSSBC7ServedBytes, mSSBC7SavedBytes);
     mSSBC7ServedBytes = 0;
     mSSBC7SavedBytes  = 0;
 }
 
-void LLViewerFetchedTexture::ssBC7SetDeclined(U8 reason)
+void LLViewerFetchedTexture::sstBC7SetDeclined(U8 reason)
 {
-    ssBC7ReleaseGauge();
+    sstBC7ReleaseGauge();
 
     // <SS:Nexii> Declining a texture that is ALREADY holding compressed levels strands it, and stranding it costs more than never having served it: scaleDown refuses because the texture is compressed but no longer RESIDENT, updateFetch will not re-request because the ladder has left the two states that ask, and the ordinary J2C fetch stays suppressed because a BC7 texture's discard is FINER than the one being asked for. The result is a full resolution texture the memory governor can never shrink and nothing will ever replace - reachable simply by an eviction pass dropping a record between the probe and the read.
     //
@@ -1941,17 +1941,17 @@ void LLViewerFetchedTexture::ssBC7SetDeclined(U8 reason)
         destroyTexture();
     }
 
-    mSSBC7Residency     = (U8)SSBC7_RES_DECLINED;
+    mSSBC7Residency     = (U8)SSTBC7_RES_DECLINED;
     mSSBC7DeclineReason = reason;
     mSSBC7ServedDiscard = -1;
 }
 
-void LLViewerFetchedTexture::ssBC7NoteResident(S32 served_discard, U32 bc7_bytes, U32 saved_bytes)
+void LLViewerFetchedTexture::sstBC7NoteResident(S32 served_discard, U32 bc7_bytes, U32 saved_bytes)
 {
     // A re-serve at a different discard replaces the old figures rather than adding to them, so the gauge stays a gauge across an up-rez or a down-rez.
-    ssBC7ReleaseGauge();
+    sstBC7ReleaseGauge();
 
-    mSSBC7Residency     = (U8)SSBC7_RES_RESIDENT;
+    mSSBC7Residency     = (U8)SSTBC7_RES_RESIDENT;
     mSSBC7DeclineReason = 0;
     mSSBC7ServedDiscard = (S8)served_discard;
     mSSBC7ServedBytes   = bc7_bytes;
@@ -1959,19 +1959,19 @@ void LLViewerFetchedTexture::ssBC7NoteResident(S32 served_discard, U32 bc7_bytes
 }
 
 // The RESIDENT to uncompressed edge, and the only place a residency claim is deliberately given up. Declared rather than discovered: the guard inside LLImageGL::createGLTexture would otherwise recover from this silently on some routes and fatally on others, and would warn on every single one of them in a session where the transition is entirely normal.
-void LLViewerFetchedTexture::ssBC7LeaveResidency(U8 verdict, const char* reason, bool drop_format)
+void LLViewerFetchedTexture::sstBC7LeaveResidency(U8 verdict, const char* reason, bool drop_format)
 {
-    if (mSSBC7Residency != (U8)SSBC7_RES_RESIDENT && mSSBC7Residency != (U8)SSBC7_RES_READING)
+    if (mSSBC7Residency != (U8)SSTBC7_RES_RESIDENT && mSSBC7Residency != (U8)SSTBC7_RES_READING)
     {
         return;
     }
 
-    if (mSSBC7Residency == (U8)SSBC7_RES_RESIDENT)
+    if (mSSBC7Residency == (U8)SSTBC7_RES_RESIDENT)
     {
-        ssBC7ServeRecord((ESSBC7ServeVerdict)verdict);
+        sstBC7ServeRecord((ESSBC7ServeVerdict)verdict);
     }
 
-    ssBC7SetDeclined(verdict);
+    sstBC7SetDeclined(verdict);
 
     // Only when an uncompressed upload or a destroy is actually imminent. The raw-consumer edges pass false: they merely arrange for a J2C fetch that will arrive some frames later, and dropping the format now would leave the format fields claiming RGBA8 while the GL object still holds BPTC levels - a window in which scaleDown in particular would believe it can copy into a texture it cannot.
     if (drop_format && mGLTexturep.notNull())
@@ -2470,19 +2470,19 @@ bool LLViewerFetchedTexture::updateFetch()
     S32 desired_discard = getDesiredDiscardLevel();
     F32 decode_priority = mMaxVirtualSize;
 
-    // <SS:Nexii> Squeeze - the ladder's HIT_KNOWN to READING edge, and the RESIDENT to READING one that serves a longer or shorter prefix when the wanted discard moves. This is the right place for it because updateFetch is where the J2C request is decided, and the whole point of serving is that the request is never made: once a BC7 upload sets mCurrentDiscardLevel, the "current <= desired" test further down suppresses the fetch by itself. Nothing is requested while a read is already in flight - ssBC7ServeRequest refuses on READING - and nothing here can block, because the post is a tryPost and a refusal simply leaves the ordinary path to run this frame.
-    if (mSSBC7Residency == (U8)SSBC7_RES_NONE && ssBC7ServeEnabled())
+    // <SS:Nexii> Squeeze - the ladder's HIT_KNOWN to READING edge, and the RESIDENT to READING one that serves a longer or shorter prefix when the wanted discard moves. This is the right place for it because updateFetch is where the J2C request is decided, and the whole point of serving is that the request is never made: once a BC7 upload sets mCurrentDiscardLevel, the "current <= desired" test further down suppresses the fetch by itself. Nothing is requested while a read is already in flight - sstBC7ServeRequest refuses on READING - and nothing here can block, because the post is a tryPost and a refusal simply leaves the ordinary path to run this frame.
+    if (mSSBC7Residency == (U8)SSTBC7_RES_NONE && sstBC7ServeEnabled())
     {
         // The safety net for everything createImage's probe cannot reach: textures built before the store came up, textures created through getImageFromUrl, and every texture that already existed when the user ticked the box mid-session. It runs at most once per texture because the probe always leaves the ladder at HIT_KNOWN or DECLINED.
-        ssBC7ServeProbe(this);
+        sstBC7ServeProbe(this);
     }
 
     // decode_priority is the same gate the J2C request below uses, and it has to be respected here too: a texture the memory governor has just destroyed for being unwanted returns to HIT_KNOWN, and without this it would be re-served on the very next frame and thrash against the thing that reclaimed it.
     if (decode_priority > 0.f
-        && (mSSBC7Residency == (U8)SSBC7_RES_HIT_KNOWN
-            || (mSSBC7Residency == (U8)SSBC7_RES_RESIDENT && current_discard >= 0 && current_discard > desired_discard)))
+        && (mSSBC7Residency == (U8)SSTBC7_RES_HIT_KNOWN
+            || (mSSBC7Residency == (U8)SSTBC7_RES_RESIDENT && current_discard >= 0 && current_discard > desired_discard)))
     {
-        ssBC7ServeRequest(this, desired_discard);
+        sstBC7ServeRequest(this, desired_discard);
     }
     // </SS:Nexii>
 
@@ -2555,7 +2555,7 @@ bool LLViewerFetchedTexture::updateFetch()
         make_request = false;
     }
     // <SS:Nexii> Squeeze - a BC7 prefix read is in flight for this texture. Letting the J2C request go out alongside it is how the feature saves nothing: whichever lands second wins, and a warm J2C cache frequently wins the race, so the video memory the record exists to save is spent anyway. The suppression is bounded by construction - the reader pushes a completion on every path including abandon, so READING always resolves into a verdict within a frame or two - and if the post was ever refused the ladder never entered READING in the first place, so this frame's request goes out as normal.
-    else if (mSSBC7Residency == (U8)SSBC7_RES_READING)
+    else if (mSSBC7Residency == (U8)SSTBC7_RES_READING)
     {
         LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vftuf - bc7 read in flight");
         make_request = false;
@@ -2685,10 +2685,10 @@ void LLViewerFetchedTexture::clearFetchedResults()
     }
 
     // <SS:Nexii> Squeeze - this route destroys the GL texture without going through destroyTexture(), so the live gauge has to be released here as well or a texture refresh leaks its share of it for the rest of the session
-    if (mSSBC7Residency == (U8)SSBC7_RES_RESIDENT || mSSBC7Residency == (U8)SSBC7_RES_READING)
+    if (mSSBC7Residency == (U8)SSTBC7_RES_RESIDENT || mSSBC7Residency == (U8)SSTBC7_RES_READING)
     {
-        ssBC7LeaveResidency((U8)SSBC7_SERVE_UPGRADED, "fetched results are being cleared");
-        ssBC7SetResidency((U8)SSBC7_RES_HIT_KNOWN);
+        sstBC7LeaveResidency((U8)SSTBC7_SERVE_UPGRADED, "fetched results are being cleared");
+        sstBC7SetResidency((U8)SSTBC7_RES_HIT_KNOWN);
     }
     // </SS:Nexii>
 
@@ -2795,7 +2795,7 @@ void LLViewerFetchedTexture::setLoadedCallback( loaded_callback_func loaded_call
     // <SS:Nexii> Squeeze - the other half of the RESIDENT to raw-needed edge. Both of these flags latch here, long after residency, and both mean a consumer wants the decoded pixels rather than a picture on the card; a BC7 resident would satisfy neither and the callback would simply never fire. The format is left alone until the replacement upload actually arrives, so nothing in between reasons about a texture that is not there.
     if (needs_aux || keep_imageraw)
     {
-        ssBC7LeaveResidency((U8)SSBC7_SERVE_DECLINE_RAW, "a loaded callback needs the raw image or the aux channels", false);
+        sstBC7LeaveResidency((U8)SSTBC7_SERVE_DECLINE_RAW, "a loaded callback needs the raw image or the aux channels", false);
     }
     // </SS:Nexii>
     if (mNeedsAux && mAuxRawImage.isNull() && getDiscardLevel() >= 0)
@@ -3346,7 +3346,7 @@ void LLViewerFetchedTexture::forceToRefetchTexture(S32 desired_discard, F32 kept
     }
 
     // <SS:Nexii> Squeeze - same edge as forceToSaveRawImage, reached directly rather than through it. The format is left alone for the same reason: this only arranges a fetch, and the picture on the card stays correct until the replacement actually arrives at addToCreateTexture.
-    ssBC7LeaveResidency((U8)SSBC7_SERVE_DECLINE_RAW, "a refetch was forced for a raw consumer", false);
+    sstBC7LeaveResidency((U8)SSTBC7_SERVE_DECLINE_RAW, "a refetch was forced for a raw consumer", false);
     // </SS:Nexii>
 
     //trigger a new fetch.
@@ -3369,7 +3369,7 @@ void LLViewerFetchedTexture::forceToSaveRawImage(S32 desired_discard, F32 kept_t
     }
 
     // <SS:Nexii> Squeeze - the RESIDENT to raw-needed edge, and deliberately BELOW the early return above: a texture whose saved raw already satisfies the request is not asking for anything, and giving up a full resolution BC7 texture for it would be pure loss. getCurrentDiscardLevelForFetching folds mForceToSaveRawImage into the current discard precisely so a raw consumer forces a refetch, so residency has to step back rather than let a BC7 discard claim the requirement is already met - otherwise the consumer waits for a raw that nothing is ever going to produce. setForSculpt arrives through here too, since it calls straight into this.
-    ssBC7LeaveResidency((U8)SSBC7_SERVE_DECLINE_RAW, "a consumer asked for the raw image to be kept", false);
+    sstBC7LeaveResidency((U8)SSTBC7_SERVE_DECLINE_RAW, "a consumer asked for the raw image to be kept", false);
     // </SS:Nexii>
 
     if(!mForceToSaveRawImage || mDesiredSavedRawDiscardLevel < 0 || mDesiredSavedRawDiscardLevel > desired_discard)
@@ -3631,14 +3631,14 @@ bool LLViewerLODTexture::scaleDown()
     // Keyed on the GL texture actually being compressed rather than on the ladder, because the two can legitimately disagree: a resident that stepped back for a raw consumer is off the ladder while its GL texture is still BC7 until the replacement upload lands, and queueing THAT would spin just as hard. Down-rez for a texture still on the ladder is a re-upload of a SHORTER prefix, which the smallest-mip-first layout makes a short read rather than a full one.
     if (mGLTexturep->getPrimaryFormat() != 0 && mGLTexturep->isCompressed())
     {
-        if (ssBC7IsResident())
+        if (sstBC7IsResident())
         {
             const bool unfocused_visible = !gFocusMgr.getAppHasFocus() &&
                                            gViewerWindow &&
                                            !gViewerWindow->getWindow()->getMinimized();
-            if (!unfocused_visible && ssBC7ServeReadsInFlight() < 8)
+            if (!unfocused_visible && sstBC7ServeReadsInFlight() < 8)
             {
-                ssBC7ServeRequest(this, mDesiredDiscardLevel);
+                sstBC7ServeRequest(this, mDesiredDiscardLevel);
             }
         }
         return false;

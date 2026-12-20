@@ -22,10 +22,10 @@ class LLViewerRegion;
 // Phase 1 of the Region Object Cache: the parts of a region that are not objects. On re-entering a known region this paints back the terrain relief, the water level and the terrain textures immediately, instead of waiting for the LayerData stream and the region handshake. Everything applied here is overwritten harmlessly by the real data when it arrives, because the natural paths write the same state through the same setters.
 //
 // EEP region environment is deliberately NOT part of this - see the out-of-scope note in doc/region_object_cache.md.
-class SSROCAuxMgr : public LLSingleton<SSROCAuxMgr>
+class SSTROCAuxMgr : public LLSingleton<SSTROCAuxMgr>
 {
-    LLSINGLETON(SSROCAuxMgr);
-    ~SSROCAuxMgr();
+    LLSINGLETON(SSTROCAuxMgr);
+    ~SSTROCAuxMgr();
 
 public:
     // LLWorld::addRegion, once the region is findable by handle. Kicks the async load; the apply always happens later on a main-thread completion, never inline here.
@@ -64,7 +64,7 @@ private:
     // Per-region state for the current session. Keyed by region handle rather than by pointer, because the async load completes later and the region it was kicked for may already be gone.
     struct RegionState
     {
-        SSROCFilePtr mFile;                 // what was loaded from disk, null when the region had no cache
+        SSTROCFilePtr mFile;                 // what was loaded from disk, null when the region had no cache
         LLUUID       mCacheID;
         F32          mHandshakeWater = 0.f;
         bool         mHaveHandshake  = false;
@@ -79,12 +79,12 @@ private:
     };
 
     // The one completion path, shared by the async load and the blocking fallback so the two can never diverge. Idempotent: the second arrival for a handle is dropped, which is what makes the fallback safe to run while the worker read is still outstanding.
-    void completeLoad(U64 handle, SSROCFilePtr file);
+    void completeLoad(U64 handle, SSTROCFilePtr file);
     void applyPending(U64 handle);
-    bool applyTerrain(LLViewerRegion* regionp, const SSROCAux& aux, RegionState& state);
-    bool applyWater(LLViewerRegion* regionp, const SSROCAux& aux, RegionState& state);
-    bool applyComposition(LLViewerRegion* regionp, const SSROCAux& aux);
-    bool captureAux(LLViewerRegion* regionp, SSROCAux& out, bool keep_cached_heightmap) const;
+    bool applyTerrain(LLViewerRegion* regionp, const SSTROCAux& aux, RegionState& state);
+    bool applyWater(LLViewerRegion* regionp, const SSTROCAux& aux, RegionState& state);
+    bool applyComposition(LLViewerRegion* regionp, const SSTROCAux& aux);
+    bool captureAux(LLViewerRegion* regionp, SSTROCAux& out, bool keep_cached_heightmap) const;
 
     // True only when every patch this visit painted from cache was subsequently overwritten by the simulator, which is the one case where the live surface is entirely sim-sourced and safe to store.
     bool terrainIsSimSourced(LLViewerRegion* regionp, const RegionState& state) const;

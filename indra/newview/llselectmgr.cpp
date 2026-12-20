@@ -6274,7 +6274,7 @@ void LLSelectMgr::processObjectProperties(LLMessageSystem* msg, void** user_data
         // <SS:Nexii> The shared object cache. Harvested here rather than beside the attachment-group probe above only because name and description are not parsed until this point. The WHOLE reply is kept rather than the group one consumer wanted: an ObjectProperties costs the same select whichever fields are read out of it, and a cache that stored six of them would have to be widened and re-flown for every new caller.
         //
         // Like the attachment probe it also reports whether the object was one of ours, because a probed object is in no selection and without that a thousand-object sweep writes a thousand missing-node warnings.
-        const bool ss_facts_reply = ssObjectFactsNoteProperties(id, owner_id, group_id, creator_id, creation_date,
+        const bool ss_facts_reply = sstObjectFactsNoteProperties(id, owner_id, group_id, creator_id, creation_date,
                                                                 base_mask, owner_mask, group_mask, everyone_mask, next_owner_mask,
                                                                 name, desc);
         // </SS:Nexii>
@@ -6499,7 +6499,7 @@ void LLSelectMgr::processObjectPropertiesFamily(LLMessageSystem* msg, void** use
     std::string desc;
     msg->getStringFast(_PREHASH_ObjectData, _PREHASH_Description, desc);
 
-    ssObjectFactsNoteProperties(id, owner_id, group_id, LLUUID::null, 0,
+    sstObjectFactsNoteProperties(id, owner_id, group_id, LLUUID::null, 0,
                                 base_mask, owner_mask, group_mask, everyone_mask, next_owner_mask,
                                 name, desc);
 

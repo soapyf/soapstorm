@@ -35,9 +35,9 @@
 #include "ssbc7store.h"
 #include "ssrocghost.h"
 
-SSStatsView* gSSStatsView = NULL;
+SSTStatsView* gSSStatsView = NULL;
 
-static LLDefaultChildRegistry::Register<SSStatsView> r("ss_stats_view");
+static LLDefaultChildRegistry::Register<SSTStatsView> r("ss_stats_view");
 
 namespace
 {
@@ -49,31 +49,31 @@ namespace
     }
 }
 
-SSStatsView::SSStatsView(const Params& p)
+SSTStatsView::SSTStatsView(const Params& p)
 :   LLView(p)
 {
 }
 
-SSStatsView::~SSStatsView()
+SSTStatsView::~SSTStatsView()
 {
 }
 
-void SSStatsView::line(const std::string& text, bool dim)
+void SSTStatsView::line(const std::string& text, bool dim)
 {
     mLines.push_back(std::make_pair(text, dim));
 }
 
-void SSStatsView::blank()
+void SSTStatsView::blank()
 {
     mLines.push_back(std::make_pair(std::string(), false));
 }
 
-void SSStatsView::draw()
+void SSTStatsView::draw()
 {
     mLines.clear();
 
     // ---- Region Object Cache -------------------------------------------------
-    const bool roc_on = SSROCStore::enabled();
+    const bool roc_on = SSTROCStore::enabled();
 
     line("REGION OBJECT CACHE", !roc_on);
     if (!roc_on)
@@ -85,16 +85,16 @@ void SSStatsView::draw()
         // <SS:Nexii> The painted count leads because it is the only line that answers the question a user actually has, which is "did this do anything for me". Everything below it is plumbing: how the store, the terrain and the ledger are getting on is diagnostic detail that matters when the answer is no.
         //
         // "Painted" is deliberately the sum of validated and rebuilt rather than two numbers. The distinction between making an entry the simulator already sent visible early, and inventing one the .slc no longer held, matters enormously to the implementation and not at all to someone looking at an overlay to see whether their region came back faster.
-        if (SSROCGhostMgr::instanceExists())
+        if (SSTROCGhostMgr::instanceExists())
         {
-            const SSROCGhostMgr::Metrics& g = SSROCGhostMgr::instance().metrics();
+            const SSTROCGhostMgr::Metrics& g = SSTROCGhostMgr::instance().metrics();
             const U32 painted = g.mValidated + g.mCreated;
 
             // <SS:Nexii> The reason is read from the outcome counters, never inferred from mRegionsArmed. That counter increments at the END of armRegion, after every early return, so a region entered with no cache file never reaches it - which is why an earlier version of this overlay reported "no regions entered yet" to someone who had just walked through four of them. A count of zero attempts and a count of zero successes look identical from the outside and mean completely different things.
             U32 attempts = 0;
-            for (U32 i = 0; i < SSROC_ARM_COUNT; ++i)
+            for (U32 i = 0; i < SSTROC_ARM_COUNT; ++i)
             {
-                if (i != SSROC_ARM_PENDING) attempts += g.mOutcomes[i];
+                if (i != SSTROC_ARM_PENDING) attempts += g.mOutcomes[i];
             }
 
             if (attempts == 0)
@@ -106,9 +106,9 @@ void SSStatsView::draw()
                 // Every one of these is a different problem with a different answer, and collapsing them into "nothing happened" is what let this feature look inert for days while working correctly.
                 line(llformat("  painted  nothing yet, across %u region%s checked", attempts, attempts == 1 ? "" : "s"), true);
 
-                const U32 no_file  = g.mOutcomes[SSROC_ARM_NO_FILE] + g.mOutcomes[SSROC_ARM_FILE_EMPTY];
-                const U32 restart  = g.mOutcomes[SSROC_ARM_CACHEID_CHANGED];
-                const U32 nothing  = g.mOutcomes[SSROC_ARM_PLAN_EMPTY];
+                const U32 no_file  = g.mOutcomes[SSTROC_ARM_NO_FILE] + g.mOutcomes[SSTROC_ARM_FILE_EMPTY];
+                const U32 restart  = g.mOutcomes[SSTROC_ARM_CACHEID_CHANGED];
+                const U32 nothing  = g.mOutcomes[SSTROC_ARM_PLAN_EMPTY];
 
                 if (no_file)  line(llformat("           %u not visited before, so there was nothing remembered to paint", no_file), true);
                 if (restart)  line(llformat("           %u restarted since your last visit, so what was remembered is no longer trustworthy", restart), true);
@@ -140,12 +140,12 @@ void SSStatsView::draw()
         // <SS:Nexii> Three lines, each answering a question somebody actually has: did it help, does it know this place, and is it still learning. What was here before was four subsystems reporting their own internals - loads and saves and terrain patches and sighting counts - which is what you want when debugging the thing and never what you want when using it.
         //
         // The raw counters are all still in the log at region exit, which is the right home for them.
-        if (SSROCAuxMgr::instanceExists())
+        if (SSTROCAuxMgr::instanceExists())
         {
-            const SSROCAuxMgr::Metrics& a = SSROCAuxMgr::instance().metrics();
+            const SSTROCAuxMgr::Metrics& a = SSTROCAuxMgr::instance().metrics();
             const U32 known = a.mRegionsLoaded;
             const U32 fresh = a.mRegionsMissing;
-            const U64 disk  = SSROCStore::instanceExists() ? SSROCStore::instance().diskBytesUsed() : 0;
+            const U64 disk  = SSTROCStore::instanceExists() ? SSTROCStore::instance().diskBytesUsed() : 0;
 
             if (known || fresh)
             {
@@ -154,9 +154,9 @@ void SSStatsView::draw()
             }
         }
 
-        if (SSROCLedger::instanceExists())
+        if (SSTROCLedger::instanceExists())
         {
-            const SSROCLedger::Metrics& l = SSROCLedger::instance().metrics();
+            const SSTROCLedger::Metrics& l = SSTROCLedger::instance().metrics();
 
             // Promotion is what frees ghosts from the recent-visit window, so a zero here is the single most useful thing on this panel: it says the long-term tier is not carrying anything yet and every paint you saw came from having been here in the last few hours.
             if (l.mPromoted == 0 && l.mRecordsCreated > 0)
@@ -174,9 +174,9 @@ void SSStatsView::draw()
         // <SS:Nexii> Says WHAT the number counts, WHETHER it matters, and WHAT happens next - which the previous line did none of. "problems 4 unreadable" names no unit, gives no consequence and offers no action, and it was reporting a routine format upgrade as damage besides.
         //
         // A region rebuilding itself is not a problem in any sense the user needs a line for, so an upgrade says so in ordinary words and is not filed under problems at all.
-        if (SSROCStore::instanceExists())
+        if (SSTROCStore::instanceExists())
         {
-            const SSROCStore::Metrics& m = SSROCStore::instance().metrics();
+            const SSTROCStore::Metrics& m = SSTROCStore::instance().metrics();
 
             // <SS:Nexii> Salvaged and orphaned are shown apart because they are different news. A salvaged region kept its whole presence history - every distinct day it has ever been seen on - and only lost the object descriptions, which come back the first time the simulator describes them. An orphaned one starts from nothing. Since distinct days are the one currency that can only be earned by waiting, that difference is the difference between a format change costing an afternoon and costing three days.
             const U32 salvaged = m.mLoadsSalvaged.load();
@@ -214,7 +214,7 @@ void SSStatsView::draw()
         U32 entries = 0, distinct = 0, events = 0, full = 0;
         F32 secs = 0.f;
         bool roc_denominator = false;
-        if (ssROCProbeCurrent(entries, distinct, events, full, secs, roc_denominator))
+        if (sstROCProbeCurrent(entries, distinct, events, full, secs, roc_denominator))
         {
             // Coverage counts DISTINCT objects. Counting probe events here let the fraction run past 100% whenever the simulator re-announced objects leaving and re-entering the interest list, and the clamp that hid it was the tell.
             const U32 pct = entries ? (U32)(100.f * (F32)distinct / (F32)entries) : 0;
@@ -232,7 +232,7 @@ void SSStatsView::draw()
     // Stage B's land questions. Surfaced because the whole justification for asking them is that the count stays small and stops growing - a number that kept climbing across a long session would mean the per-parcel dedupe is not working and the traffic is per-object after all, which is exactly the shape this was designed not to have.
     {
         U32 regions = 0, known = 0, asked = 0, answered = 0, waiting = 0;
-        ssParcelFactsCounts(regions, known, asked, answered, waiting);
+        sstParcelFactsCounts(regions, known, asked, answered, waiting);
         if (asked || known)
         {
             std::string tail;
@@ -249,7 +249,7 @@ void SSStatsView::draw()
     // The shared object cache. The withdrawn count is the one to watch: it is the work the free tests took off the wire before a message was built, and if it ever reads zero on a busy region the drain-time filter has stopped doing its job. The navmesh count is the pathfinding table's own answer, and it costs one request per region rather than a message per object.
     {
         U32 known = 0, asked = 0, answered = 0, waiting = 0, withdrawn = 0, navmesh = 0;
-        ssObjectFactsCounts(known, asked, answered, waiting, withdrawn, navmesh);
+        sstObjectFactsCounts(known, asked, answered, waiting, withdrawn, navmesh);
         if (asked || known)
         {
             std::string tail;
@@ -295,7 +295,7 @@ void SSStatsView::draw()
         // Stated as now-versus-without instead. The total is what the card really holds; the same total plus the saving is what it would hold if none of this existed; and the compressed share is called out as a part OF the real total rather than as a number floating beside it. Every figure on these lines can be checked against the others by adding up.
         //
         // They are commensurable to begin with only because both sides count the base level and no mips: getTextureBytesAllocated documents "Does not include mipmaps", and the compressed accounting in llimagegl.cpp deliberately matches that contract. If either side ever starts counting the chain, these lines stop meaning anything and must be revisited.
-        const SSBC7ServeResidency r = ssBC7ServeResidencyNow();
+        const SSTBC7ServeResidency r = sstBC7ServeResidencyNow();
         const U64 total_now = LLImageGL::getTextureBytesAllocated();
 
         if (r.mTextures > 0 && r.mSavedBytes > 0)
@@ -337,9 +337,9 @@ void SSStatsView::draw()
     // <SS:Nexii> The store block is here because until now the overlay reported on every ROC subsystem and NOTHING about the tier that has written several gigabytes - the one part of the cache a user might reasonably want to watch was the one part with no readout at all.
     //
     // Held against its budget rather than shown as a bare size, because a number of megabytes says nothing without the ceiling it is heading for, and this tier's whole failure mode was growing unbounded while looking perfectly healthy by its own reckoning.
-    if (squeeze_on && SSBC7Store::instanceExists() && SSBC7Store::instance().isInitialized())
+    if (squeeze_on && SSTBC7Store::instanceExists() && SSTBC7Store::instance().isInitialized())
     {
-        SSBC7Store& store = SSBC7Store::instance();
+        SSTBC7Store& store = SSTBC7Store::instance();
         const U64 used   = store.allocatedBytes();
         const U64 budget = store.budgetBytes();
         const U32 pct    = budget ? (U32)llmin((U64)999, (U64)(used * 100ull / budget)) : 0;
@@ -350,18 +350,18 @@ void SSStatsView::draw()
         // <SS:Nexii> Quality, effort and repair, in the words a person would use. The profile alone is not the answer - "best" and "dropped to fast" mean nothing without WHY, and a user seeing lower quality needs to know whether the viewer chose it or they pinned it themselves.
         //
         // Busy workers come from the moving average rather than the instant count, because on a supply limited pool an instant sample reads zero most of the time and would make a healthy machine look idle.
-        const SSBC7AdaptiveStats a = ssBC7AdaptiveStatsNow();
+        const SSTBC7AdaptiveStats a = sstBC7AdaptiveStatsNow();
         if (a.mWorkers > 0)
         {
             std::string why;
             switch ((ESSBC7AdaptReason)a.mReason)
             {
-                case SSBC7_ADAPT_PINNED:       why = "you chose this";                       break;
-                case SSBC7_ADAPT_HEADROOM:     why = "keeping up easily";                    break;
-                case SSBC7_ADAPT_HOLDING:      why = "keeping up";                           break;
-                case SSBC7_ADAPT_STEPPED_DOWN: why = "lowered to catch up on a backlog";     break;
-                case SSBC7_ADAPT_STEPPED_UP:   why = "raised again now the backlog cleared"; break;
-                case SSBC7_ADAPT_NO_BACKEND:   why = "only one encoder in this build";       break;
+                case SSTBC7_ADAPT_PINNED:       why = "you chose this";                       break;
+                case SSTBC7_ADAPT_HEADROOM:     why = "keeping up easily";                    break;
+                case SSTBC7_ADAPT_HOLDING:      why = "keeping up";                           break;
+                case SSTBC7_ADAPT_STEPPED_DOWN: why = "lowered to catch up on a backlog";     break;
+                case SSTBC7_ADAPT_STEPPED_UP:   why = "raised again now the backlog cleared"; break;
+                case SSTBC7_ADAPT_NO_BACKEND:   why = "only one encoder in this build";       break;
                 default:                       why = "nothing measured yet";                 break;
             }
 
@@ -369,12 +369,12 @@ void SSStatsView::draw()
             if (a.mAggregateMpixPerSec > 0.f)
             {
                 line(llformat("  quality   %s  -  %s, at %.0f Mpix/s",
-                              ssBC7QualityName((SSBC7Quality)a.mQuality), why.c_str(), a.mAggregateMpixPerSec));
+                              sstBC7QualityName((SSTBC7Quality)a.mQuality), why.c_str(), a.mAggregateMpixPerSec));
             }
             else
             {
                 line(llformat("  quality   %s  -  %s",
-                              ssBC7QualityName((SSBC7Quality)a.mQuality), why.c_str()));
+                              sstBC7QualityName((SSTBC7Quality)a.mQuality), why.c_str()));
             }
 
             line(llformat("            %.0f of %u cores busy compressing", a.mWorkersBusy, a.mWorkers), true);
@@ -392,13 +392,13 @@ void SSStatsView::draw()
         }
 
         // <SS:Nexii> The want list is why the saving climbs slowly rather than arriving at once, and without it the panel looks like the feature has finished when it has barely started. Compression only happens at full resolution, so a texture seen at a distance waits here until something brings it close enough to be fetched whole.
-        const size_t waiting = ssBC7EncodeWantListSize();
+        const size_t waiting = sstBC7EncodeWantListSize();
         if (waiting > 0)
         {
             line(llformat("  waiting   %u textures need full resolution first", (U32)waiting), true);
 
             // <SS:Nexii/> Squeeze capacity-driven promotion - the answer to "why only a handful at a time": the engine posts one fused encode per spare core and no more, so this line beside the busy-core count above shows whether the cores or the engine are the limit.
-            const SSBC7PromoteStats promo = ssBC7PromoteStatsNow();
+            const SSTBC7PromoteStats promo = sstBC7PromoteStatsNow();
             if (promo.mLocalRunning || promo.mLocalQueued)
             {
                 line(llformat("            %u compressing now, %u queued for a free core", promo.mLocalRunning, promo.mLocalQueued), true);
@@ -416,7 +416,7 @@ void SSStatsView::draw()
                 s_want_timer.reset();
 
                 std::vector<LLUUID> ids;
-                ssBC7EncodeWantList(ids);
+                sstBC7EncodeWantList(ids);
 
                 s_want_small = s_want_unknown = 0;
                 s_want_total = (U32)ids.size();
@@ -432,7 +432,7 @@ void SSStatsView::draw()
                         continue;
                     }
                     // The canonical predicate, not a local re-statement of it. Re-implementing only the area half meant non-power-of-two sources and out-of-range component counts were reported as "big enough to compress" when the real gate will refuse them on arrival for a different reason entirely.
-                    if (!ssBC7EncodeGeometryOK((U32)w, (U32)h, (U32)llmax(1, (S32)tex->getComponents()))) ++s_want_small;
+                    if (!sstBC7EncodeGeometryOK((U32)w, (U32)h, (U32)llmax(1, (S32)tex->getComponents()))) ++s_want_small;
                 }
             }
 
@@ -466,16 +466,16 @@ void SSStatsView::draw()
     // ---- Strata (both cache tiers) -------------------------------------------
     // <SS:Nexii> Two tenants, both shown. The texture tier is roughly ten times the size of the asset tier on a real cache, so a panel that reported only the asset store was describing under a tenth of what Strata actually holds. The number worth watching in each is LOOSE, not packed: packed is the achievement, but loose is what a user sees in Explorer, and during a cold-cache burst it runs to thousands before the packer catches up - which looked like the feature not working when the only place that number appeared was a log line.
     {
-        SSStrataStore* tiers[SSSTRATA_TENANT_COUNT];
-        for (U32 t = 0; t < SSSTRATA_TENANT_COUNT; ++t)
+        SSTStrataStore* tiers[SSTSTRATA_TENANT_COUNT];
+        for (U32 t = 0; t < SSTSTRATA_TENANT_COUNT; ++t)
         {
-            tiers[t] = SSStrataStore::live((ESSStrataTenant)t);
+            tiers[t] = SSTStrataStore::live((ESSStrataTenant)t);
         }
 
         U64 all_packed = 0;
         U32 all_volumes = 0, all_loose = 0;
         bool any = false;
-        for (U32 t = 0; t < SSSTRATA_TENANT_COUNT; ++t)
+        for (U32 t = 0; t < SSTSTRATA_TENANT_COUNT; ++t)
         {
             if (!tiers[t]) continue;
             any = true;
@@ -494,10 +494,10 @@ void SSStatsView::draw()
             line(llformat("  holding   %s in %u big file%s instead of thousands of small ones",
                           ssMB(all_packed).c_str(), all_volumes, all_volumes == 1 ? "" : "s"));
 
-            static const char* TENANT_LABEL[SSSTRATA_TENANT_COUNT] = { "assets  ", "textures" };
-            for (U32 t = 0; t < SSSTRATA_TENANT_COUNT; ++t)
+            static const char* TENANT_LABEL[SSTSTRATA_TENANT_COUNT] = { "assets  ", "textures" };
+            for (U32 t = 0; t < SSTSTRATA_TENANT_COUNT; ++t)
             {
-                SSStrataStore* tier = tiers[t];
+                SSTStrataStore* tier = tiers[t];
                 if (!tier)
                 {
                     line(llformat("  %s  off", TENANT_LABEL[t]), true);
@@ -507,7 +507,7 @@ void SSStatsView::draw()
                 const U64 allocated = tier->allocatedBytes();
                 const U64 budget    = tier->budgetBytes();
                 const U32 pct       = budget ? (U32)llmin((U64)999, allocated * 100ull / budget) : 0;
-                const SSStrataStore::Metrics& sm = tier->metrics();
+                const SSTStrataStore::Metrics& sm = tier->metrics();
 
                 line(llformat("  %s  %s in %u file%s   %u%% of its %s share   %u objects",
                               TENANT_LABEL[t], ssMB(allocated).c_str(), tier->volumeCount(),
@@ -517,17 +517,17 @@ void SSStatsView::draw()
                 const U32 loose = sm.mLooseFiles.load();
                 if (loose)
                 {
-                    // Not a backlog and not a leak: SSStrataPackAgeSeconds deliberately leaves a file alone until it has stopped being written to. Saying so on the line stops the number reading as failure.
+                    // Not a backlog and not a leak: SSTStrataPackAgeSeconds deliberately leaves a file alone until it has stopped being written to. Saying so on the line stops the number reading as failure.
                     line(llformat("            %u still loose (%s), waiting out the settle time",
                                   loose, ssMB(sm.mLooseBytes.load()).c_str()), true);
                 }
             }
 
             // The asset tier is the only mixed one - the texture tier is entirely J2C bodies, which is why it carries a default type instead of recording one per object. Refreshed on its own timer because it walks the whole index under the lock the fetch threads resolve reads through.
-            SSStrataStore* assets = tiers[SSSTRATA_TENANT_ASSETS];
+            SSTStrataStore* assets = tiers[SSTSTRATA_TENANT_ASSETS];
             if (assets)
             {
-                static std::vector<SSStrataTypeStat> s_breakdown;
+                static std::vector<SSTStrataTypeStat> s_breakdown;
                 static LLFrameTimer s_breakdown_timer;
                 static bool s_breakdown_primed = false;
                 if (!s_breakdown_primed || s_breakdown_timer.getElapsedTimeF32() >= 5.f)
@@ -543,7 +543,7 @@ void SSStatsView::draw()
                     const size_t shown = llmin((size_t)5, s_breakdown.size());
                     for (size_t i = 0; i < shown; ++i)
                     {
-                        const SSStrataTypeStat& st = s_breakdown[i];
+                        const SSTStrataTypeStat& st = s_breakdown[i];
                         // 0xFF is not corruption: Firestorm's cache filenames do not carry the asset type, so anything packed out of a file this session never wrote has no class to report. It decays as the cache turns over.
                         const char* name = (st.mType == 0xFF)
                             ? "not recorded"
@@ -569,10 +569,10 @@ void SSStatsView::draw()
             U32 folded = 0, read_back = 0, killed = 0, dropped = 0, too_young = 0, too_big = 0, in_use = 0;
             U32 bad_reads = 0, bad_records = 0;
             U64 folded_bytes = 0, reclaimed_bytes = 0;
-            for (U32 t = 0; t < SSSTRATA_TENANT_COUNT; ++t)
+            for (U32 t = 0; t < SSTSTRATA_TENANT_COUNT; ++t)
             {
                 if (!tiers[t]) continue;
-                const SSStrataStore::Metrics& sm = tiers[t]->metrics();
+                const SSTStrataStore::Metrics& sm = tiers[t]->metrics();
                 folded          += sm.mPacked.load();
                 folded_bytes    += sm.mPackedBytes.load();
                 read_back       += sm.mReadsServed.load();
@@ -590,7 +590,7 @@ void SSStatsView::draw()
             // <SS:Nexii> The one line that can be held up against Windows' own disk reading. Everything else in this panel is cumulative, and a cumulative total cannot be compared with a rate - which is why an unexplained 60 MB/s could not be attributed to any tier for two sessions. Both Strata tenants and the BC7 reader pool are shown together and separately, because the whole diagnostic value is in the subtraction: if these sum to well under what the disk reports, the cause is somewhere else entirely.
             {
                 U32 strata_kbs = 0, strata_reads = 0;
-                for (U32 t = 0; t < SSSTRATA_TENANT_COUNT; ++t)
+                for (U32 t = 0; t < SSTSTRATA_TENANT_COUNT; ++t)
                 {
                     if (!tiers[t]) continue;
                     strata_kbs   += tiers[t]->metrics().mReadKBPerSec.load();
@@ -605,7 +605,7 @@ void SSStatsView::draw()
                 const F32 since = s_bc7_timer.getElapsedTimeF32();
                 if (!s_bc7_primed || since >= 5.f)
                 {
-                    const S64 now_bytes = ssBC7ServeReadBytesTotal();
+                    const S64 now_bytes = sstBC7ServeReadBytesTotal();
                     if (s_bc7_primed && since > 0.f)
                     {
                         const S64 delta = (now_bytes > s_bc7_prev) ? (now_bytes - s_bc7_prev) : 0;
@@ -642,9 +642,9 @@ void SSStatsView::draw()
             // The upkeep sweep, reported from the ASSET tier's metrics because that is where LLPurgeDiskCacheThread publishes for both tenants. The lap covers the whole sweep; the file and walk figures cover the asset half of it, which is why they are named as the walk rather than as the sweep.
             //
             // The condition is the LAST lap's own duration, not a session total. Branching on a cumulative counter made one slow sweep at login pin the panel forever to a sentence describing a sweep that had long since stopped happening - and printing mLastLapMs inside that branch made the sentence contradict its own number.
-            if (tiers[SSSTRATA_TENANT_ASSETS])
+            if (tiers[SSTSTRATA_TENANT_ASSETS])
             {
-                const SSStrataStore::Metrics& am = tiers[SSSTRATA_TENANT_ASSETS]->metrics();
+                const SSTStrataStore::Metrics& am = tiers[SSTSTRATA_TENANT_ASSETS]->metrics();
                 const U32 lap_ms  = am.mLastLapMs.load();
                 const U32 scan_ms = am.mLastScanMs.load();
                 const U32 files   = am.mLastScanFiles.load();

@@ -312,7 +312,7 @@ public:
     static LLImageGL* sDefaultGLTexture ;
     static bool sAutomatedTest;
     static bool sCompressTextures;          //use GL texture compression
-    // <SS:Nexii> Squeeze - sSqueezeEnabled mirrors the SSSqueezeEnabled setting; canUseSqueeze() also requires gGLManager.mHasBPTC so callers fall back to the ordinary uncompressed path in silence, see doc/viewer/super_compressed_textures.md
+    // <SS:Nexii> Squeeze - sSqueezeEnabled mirrors the SSTSqueezeEnabled setting; canUseSqueeze() also requires gGLManager.mHasBPTC so callers fall back to the ordinary uncompressed path in silence, see doc/viewer/super_compressed_textures.md
     static bool sSqueezeEnabled;
     static bool canUseSqueeze();
     // </SS:Nexii>

@@ -38,7 +38,7 @@
 // Included to allow LLTextureCache::purgeTextures() to pause watchdog timeout
 #include "llappviewer.h"
 #include "llmemory.h"
-#include "ssbc7promote.h" // <SS:Nexii> Squeeze promotion - ssBC7J2CExtent, so the partial-sentinel rule has exactly one implementation and it is the one the offline harness runs
+#include "ssbc7promote.h" // <SS:Nexii> Squeeze promotion - sstBC7J2CExtent, so the partial-sentinel rule has exactly one implementation and it is the one the offline harness runs
 #include "ssbc7store.h" // <SS:Nexii> Squeeze
 #include "ssstrata.h"   // <SS:Nexii> Strata - the J2C body tier
 #include "ssserial.h"   // <SS:Nexii> Strata - the version stamp digest, shared with every other Soapstorm store
@@ -1054,16 +1054,16 @@ S64 LLTextureCache::initCache(ELLPath location, S64 max_size, bool texture_cache
         w.pod<U32>(sHeaderCacheAddressSize);
         w.bytes(sHeaderCacheEncoderVersion.c_str(), sHeaderCacheEncoderVersion.size());
 
-        SSStrataStore::Config cfg;
-        cfg.mEnabled        = gSavedSettings.getBOOL("SSStrataTextures");
+        SSTStrataStore::Config cfg;
+        cfg.mEnabled        = gSavedSettings.getBOOL("SSTStrataTextures");
         cfg.mReadOnly       = mReadOnly;   // a second instance shares this directory and never writes into it, exactly as it never evicts from it
         cfg.mVerbose        = gSavedSettings.getBOOL("EnableDiskCacheDebugInfo");
-        cfg.mPackAgeSecs    = gSavedSettings.getU32("SSStrataPackAgeSeconds");
-        cfg.mMaxObjectBytes = SSSTRATA_TEX_MAX_OBJECT_BYTES;
+        cfg.mPackAgeSecs    = gSavedSettings.getU32("SSTStrataPackAgeSeconds");
+        cfg.mMaxObjectBytes = SSTSTRATA_TEX_MAX_OBJECT_BYTES;
         cfg.mDefaultAssetType = (U8)LLAssetType::AT_TEXTURE;   // every object in this tenant is a J2C body, so the type is a constant rather than something to remember per uuid
         cfg.mDiskCacheVersion = ssserial::crc32Of(stamp.data(), stamp.size());
 
-        SSStrataStore& tex = SSStrataStore::tier(SSSTRATA_TENANT_TEXTURES);
+        SSTStrataStore& tex = SSTStrataStore::tier(SSTSTRATA_TENANT_TEXTURES);
         tex.configure(cfg);
         tex.initStore(mTexturesDirName, (U64)llmax((S64)0, sCacheMaxTexturesSize.load()));
     }
@@ -1643,9 +1643,9 @@ void LLTextureCache::clearCorruptedCache()
 void LLTextureCache::purgeAllTextures(bool purge_directories)
 {
     // <SS:Nexii> Squeeze - every cache-clear path in the viewer funnels through here, including the mid-session one, so this is the single place the BC7 sidecar has to die too. It is a complete second copy of every texture the user has looked at; leaving it behind would make "clear cache" a lie. It goes first because the Windows branch below renames this whole directory away, and the store has to have dropped its own state before that happens.
-    if (SSBC7Store::instanceExists())
+    if (SSTBC7Store::instanceExists())
     {
-        SSBC7Store::instance().purgeAll();
+        SSTBC7Store::instance().purgeAll();
     }
     else if (!mReadOnly)
     {
@@ -1657,14 +1657,14 @@ void LLTextureCache::purgeAllTextures(bool purge_directories)
     //
     // The uninitialised branch is not defensive padding: LLAppViewer::initCache calls purgeCache() on this object BEFORE initCache() has told the store where it lives, so at that point the store cannot name its own directory and purgeAll would decline. Naming the path here is the only way that wipe reaches the volumes, and on a platform without the Windows rename shortcut below the alternative is stranding gigabytes the next session's index cannot even see.
     {
-        SSStrataStore& tex_strata = SSStrataStore::tier(SSSTRATA_TENANT_TEXTURES);
+        SSTStrataStore& tex_strata = SSTStrataStore::tier(SSTSTRATA_TENANT_TEXTURES);
         if (tex_strata.isInitialized())
         {
             tex_strata.purgeAll();
         }
         else if (!mReadOnly)
         {
-            gDirUtilp->deleteDirAndContents(mTexturesDirName + gDirUtilp->getDirDelimiter() + SSSTRATA_DIR_NAME);
+            gDirUtilp->deleteDirAndContents(mTexturesDirName + gDirUtilp->getDirDelimiter() + SSTSTRATA_DIR_NAME);
         }
     }
     // </SS:Nexii>
@@ -2464,7 +2464,7 @@ bool LLTextureCache::removeFromCache(const LLUUID& id)
 
 S32 LLTextureCache::bodySize(const LLUUID& id, const std::string& filename, LLVolatileAPRPool* pool)
 {
-    if (SSStrataStore* strata = SSStrataStore::live(SSSTRATA_TENANT_TEXTURES))
+    if (SSTStrataStore* strata = SSTStrataStore::live(SSTSTRATA_TENANT_TEXTURES))
     {
         S32 packed = 0;
         if (strata->objectSize(id, packed)) return packed;
@@ -2474,7 +2474,7 @@ S32 LLTextureCache::bodySize(const LLUUID& id, const std::string& filename, LLVo
 
 S32 LLTextureCache::readBody(const LLUUID& id, const std::string& filename, S32 offset, U8* dst, S32 bytes, LLVolatileAPRPool* pool)
 {
-    if (SSStrataStore* strata = SSStrataStore::live(SSSTRATA_TENANT_TEXTURES))
+    if (SSTStrataStore* strata = SSTStrataStore::live(SSTSTRATA_TENANT_TEXTURES))
     {
         S32 got = 0;
         if (strata->readObject(id, offset, dst, bytes, got)) return got;
@@ -2488,7 +2488,7 @@ S32 LLTextureCache::readBody(const LLUUID& id, const std::string& filename, S32 
 
 bool LLTextureCache::writeBody(const LLUUID& id, const std::string& filename, const U8* src, S32 bytes)
 {
-    if (SSStrataStore* strata = SSStrataStore::live(SSSTRATA_TENANT_TEXTURES))
+    if (SSTStrataStore* strata = SSTStrataStore::live(SSTSTRATA_TENANT_TEXTURES))
     {
         // restore_bytes is FALSE, and that is the whole difference between this tenant and the asset one: the caller is about to write the complete body, so handing the old payload back to the loose file would only be overwritten a syscall later. The record is revoked either way, which is what matters.
         strata->prepareForWrite(id, LLAssetType::AT_TEXTURE, filename, false);
@@ -2498,7 +2498,7 @@ bool LLTextureCache::writeBody(const LLUUID& id, const std::string& filename, co
 
 void LLTextureCache::forgetBody(const LLUUID& id)
 {
-    if (SSStrataStore* strata = SSStrataStore::live(SSSTRATA_TENANT_TEXTURES))
+    if (SSTStrataStore* strata = SSTStrataStore::live(SSTSTRATA_TENANT_TEXTURES))
     {
         strata->forget(id);
     }
@@ -2536,9 +2536,9 @@ LLTextureCache::ESSJ2CProbe LLTextureCache::ssProbeJ2C(const LLUUID& id, bool wa
     }
     if (idx < 0) return SS_J2C_PROBE_NO_ENTRY;
 
-    const ESSBC7J2CExtent extent = ssBC7J2CExtent(entry.mImageSize, entry.mBodySize, TEXTURE_CACHE_ENTRY_SIZE, out_have, out_total);
-    if (extent == SSBC7_J2C_UNKNOWN)  return SS_J2C_PROBE_UNKNOWN;
-    if (extent == SSBC7_J2C_PARTIAL)  return SS_J2C_PROBE_PARTIAL;
+    const ESSBC7J2CExtent extent = sstBC7J2CExtent(entry.mImageSize, entry.mBodySize, TEXTURE_CACHE_ENTRY_SIZE, out_have, out_total);
+    if (extent == SSTBC7_J2C_UNKNOWN)  return SS_J2C_PROBE_UNKNOWN;
+    if (extent == SSTBC7_J2C_PARTIAL)  return SS_J2C_PROBE_PARTIAL;
     if (!want_bytes)                  return SS_J2C_PROBE_COMPLETE;
 
     const S32 total = out_total;
@@ -2597,17 +2597,17 @@ LLTextureCache::ESSJ2CProbe LLTextureCache::ssProbeJ2C(const LLUUID& id, bool wa
 // </SS:Nexii>
 
 // Copies a BOUNDED slice of mTexturesSizeMap and nothing else. The bound is the point: on a cold cache this map holds fifteen thousand entries, and building that many paths under mHeaderMutex would park the main thread's own lazy purge behind this tick once a minute. A cursor makes the next tick continue where this one stopped, so a full sweep still happens, just spread over several minutes - which is the pace the packer's own byte budget wants anyway.
-bool LLTextureCache::strataCollectCandidates(std::vector<SSStrataLooseFile>& out)
+bool LLTextureCache::strataCollectCandidates(std::vector<SSTStrataLooseFile>& out)
 {
     out.clear();
 
     bool wrapped = false;
     std::vector<std::pair<LLUUID, S32> > slice;
-    slice.reserve(SSSTRATA_TEX_SCAN_TICK);
+    slice.reserve(SSTSTRATA_TEX_SCAN_TICK);
     {
         LLMutexLock lock(&mHeaderMutex);
         size_map_t::const_iterator iter = mTexturesSizeMap.lower_bound(mStrataScanCursor);
-        while (iter != mTexturesSizeMap.end() && slice.size() < (size_t)SSSTRATA_TEX_SCAN_TICK)
+        while (iter != mTexturesSizeMap.end() && slice.size() < (size_t)SSTSTRATA_TEX_SCAN_TICK)
         {
             if (iter->second > 0) slice.push_back(std::make_pair(iter->first, iter->second));
             ++iter;
@@ -2624,7 +2624,7 @@ bool LLTextureCache::strataCollectCandidates(std::vector<SSStrataLooseFile>& out
         const std::string path = getTextureFileName(slice[i].first);
         llstat st;
         if (LLFile::stat(path, &st, ENOENT) != 0) continue;   // already packed, or purged underneath us; either way there is no loose file to fold
-        out.push_back(SSStrataLooseFile((std::time_t)st.st_mtime, (U64)st.st_size, path, slice[i].first, false));
+        out.push_back(SSTStrataLooseFile((std::time_t)st.st_mtime, (U64)st.st_size, path, slice[i].first, false));
     }
     return wrapped;
 }
@@ -2670,7 +2670,7 @@ void LLTextureCache::ssSetTexturesBudget(S64 total_bytes)
     const S64 entries_size = (S64)sCacheMaxEntries * (S64)(TEXTURE_CACHE_ENTRY_SIZE + TEXTURE_FAST_CACHE_ENTRY_SIZE);
     const S64 bodies       = llmax((S64)0, total_bytes - entries_size);
 
-    // A budget of zero is a setting nobody can honour rather than an instruction to delete the cache, which is the same rule SSBC7Store::budgetBytes already applies to a zero SSBC7CacheSize. Declining loudly beats purging everything.
+    // A budget of zero is a setting nobody can honour rather than an instruction to delete the cache, which is the same rule SSTBC7Store::budgetBytes already applies to a zero SSTBC7CacheSize. Declining loudly beats purging everything.
     if (bodies <= 0)
     {
         LL_WARNS("TextureCache") << "J2C budget not moved: a share of " << (total_bytes / (1024 * 1024))
@@ -2690,14 +2690,14 @@ void LLTextureCache::ssSetTexturesBudget(S64 total_bytes)
 
 void LLTextureCache::strataMaintenance()
 {
-    SSStrataStore* strata = SSStrataStore::live(SSSTRATA_TENANT_TEXTURES);
+    SSTStrataStore* strata = SSTStrataStore::live(SSTSTRATA_TENANT_TEXTURES);
     if (!strata) return;
 
     // The budget is re-read every tick rather than latched at startup, because sCacheMaxTexturesSize is deliberately movable mid-session - doc/strata.md stage 2 turns it into the arbiter's lever - and a tier enforcing a number the user changed an hour ago is worse than one enforcing none.
     const U64 budget = (U64)llmax((S64)0, sCacheMaxTexturesSize.load());
     strata->setBudgetBytes(budget);
 
-    std::vector<SSStrataLooseFile> loose;
+    std::vector<SSTStrataLooseFile> loose;
     const bool lap_closed = strataCollectCandidates(loose);
 
     const ESSStrataPackVerdict pack_verdict = strata->packPass(loose);
@@ -2723,7 +2723,7 @@ void LLTextureCache::strataMaintenance()
     // Reclaim is driven by ALLOCATED bytes, not by live ones, and that distinction is the whole reason this tier needs a reclaim at all. LLTextureCache's own LRU purge already keeps the sum of live body sizes under the slider, but a packed body that is evicted frees nothing on disk until the volume holding it is unlinked. Dead bytes are therefore the only thing that can push the volumes past the budget while the live total sits comfortably under it, and killing the coldest volume is what collects them.
     //
     // 0xFFFF is passed as max_day because, unlike LLDiskCache, there is no loose-versus-packed drain race to arbitrate here: the loose tier is transient staging that the packer empties within one settle time, and the entries it belongs to are governed by the LRU purge that already exists.
-    ESSStrataReclaimVerdict reclaim_verdict = SSSTRATA_RECLAIM_NOT_NEEDED;
+    ESSStrataReclaimVerdict reclaim_verdict = SSTSTRATA_RECLAIM_NOT_NEEDED;
     U32 volumes_killed = 0;
     U64 total_freed = 0;
     if (budget && strata->allocatedBytes() > budget)
@@ -2731,7 +2731,7 @@ void LLTextureCache::strataMaintenance()
         std::vector<LLUUID> dropped;
         U64 freed = 0;
         reclaim_verdict = strata->reclaimColdest((U16)0xFFFF, true, freed, &dropped);
-        if (reclaim_verdict == SSSTRATA_RECLAIM_RAN || reclaim_verdict == SSSTRATA_RECLAIM_UNLINK_FAILED)
+        if (reclaim_verdict == SSTSTRATA_RECLAIM_RAN || reclaim_verdict == SSTSTRATA_RECLAIM_UNLINK_FAILED)
         {
             // UNLINK_FAILED counts too: the records are already dead on disk, so the entries must go whether or not the file did.
             ++volumes_killed;
@@ -2740,12 +2740,12 @@ void LLTextureCache::strataMaintenance()
         }
     }
 
-    LL_INFOS("TextureCache") << "Strata textures: pack " << ssStrataPackVerdictName(pack_verdict)
+    LL_INFOS("TextureCache") << "Strata textures: pack " << sstStrataPackVerdictName(pack_verdict)
                              << ", folded " << packed_files << " of " << loose.size() << " candidates this tick"
                              << (lap_closed ? " [lap closed]" : "") << "; loose " << strata->metrics().mLooseFiles.load()
                              << " files / " << (strata->metrics().mLooseBytes.load() / (1024 * 1024))
                              << " MB at the last full lap, volumes " << (strata->allocatedBytes() / (1024 * 1024)) << " MB of "
-                             << (budget / (1024 * 1024)) << " MB; reclaim " << ssStrataReclaimVerdictName(reclaim_verdict)
+                             << (budget / (1024 * 1024)) << " MB; reclaim " << sstStrataReclaimVerdictName(reclaim_verdict)
                              << " killed " << volumes_killed << " (" << (total_freed / (1024 * 1024)) << " MB)" << LL_ENDL;
 }
 // </SS:Nexii>

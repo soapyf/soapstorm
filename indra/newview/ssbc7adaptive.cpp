@@ -38,7 +38,7 @@ namespace
     {
         // ---- read from every thread ----
         // THE HOT PATH, and the only thing the encode path reads. Relaxed because a texture encoded at the profile from a fraction of a second ago is not a bug: the profile it was actually encoded at travels with it into the record, so there is nothing for this value to be inconsistent WITH.
-        std::atomic<U32>  mQuality{(U32)SSBC7_QUALITY_HIGH};
+        std::atomic<U32>  mQuality{(U32)SSTBC7_QUALITY_HIGH};
         std::atomic<bool> mAdaptive{false};
         std::atomic<bool> mUpgradeEnabled{true};
         std::atomic<bool> mBackendHasProfiles{true};
@@ -49,11 +49,11 @@ namespace
 
         // ---- the window, written by workers and read by the tick ----
         std::mutex        mWindowMutex;
-        SSBC7RateWindow   mWindow;
+        SSTBC7RateWindow   mWindow;
 
         // ---- main thread only ----
-        SSBC7QualityLadder mLadder;
-        SSBC7Quality       mPinned{SSBC7_QUALITY_HIGH};
+        SSTBC7QualityLadder mLadder;
+        SSTBC7Quality       mPinned{SSTBC7_QUALITY_HIGH};
         F64                mNextTick{0.0};
         F32                mBusyAverage{0.f};
         F32                mLastCapacity{0.f};   // the capacity figure the last decision was made against, kept so the readout shows the number the controller actually used rather than one recomputed a second later
@@ -66,45 +66,45 @@ namespace
     AdaptiveState* state() { return s_state.load(std::memory_order_acquire); }
 
     // Reads the user's setting into the two things it actually decides. Values 0 to 2 name a profile and pin it; anything else - which in practice means the default of 3 - asks for adaptive selection. Expressed as an extra VALUE rather than as a second checkbox so that "which profile am I getting" stays one question with one answer, and so that a user who pinned HIGH in a previous build keeps HIGH.
-    void readQualitySetting(bool& out_adaptive, SSBC7Quality& out_pinned)
+    void readQualitySetting(bool& out_adaptive, SSTBC7Quality& out_pinned)
     {
-        const U32 q = gSavedSettings.getU32("SSSqueezeEncodeQuality");
-        if (q < (U32)SSBC7_QUALITY_COUNT)
+        const U32 q = gSavedSettings.getU32("SSTSqueezeEncodeQuality");
+        if (q < (U32)SSTBC7_QUALITY_COUNT)
         {
             out_adaptive = false;
-            out_pinned   = (SSBC7Quality)q;
+            out_pinned   = (SSTBC7Quality)q;
             return;
         }
         out_adaptive = true;
-        out_pinned   = SSBC7_QUALITY_HIGH;
+        out_pinned   = SSTBC7_QUALITY_HIGH;
     }
 
     // The best rung on the ladder, which is what the upgrade pass always aims at and what a fresh session starts from.
-    SSBC7Quality bestQuality() { return SSBC7_QUALITY_HIGH; }
+    SSTBC7Quality bestQuality() { return SSTBC7_QUALITY_HIGH; }
 }
 
 // ---------------------------------------------------------------------------
 // Lifecycle
 // ---------------------------------------------------------------------------
 
-void ssBC7AdaptiveInit()
+void sstBC7AdaptiveInit()
 {
     if (state()) return;
 
     AdaptiveState* st = new AdaptiveState();
-    st->mBackendHasProfiles = ssBC7BackendHasQualityProfiles();
+    st->mBackendHasProfiles = sstBC7BackendHasQualityProfiles();
     s_state.store(st, std::memory_order_release);
 
-    ssBC7AdaptiveRefreshPolicy();
+    sstBC7AdaptiveRefreshPolicy();
 }
 
-void ssBC7AdaptiveRefreshPolicy()
+void sstBC7AdaptiveRefreshPolicy()
 {
     AdaptiveState* st = state();
     if (!st) return;
 
     bool adaptive = false;
-    SSBC7Quality pinned = SSBC7_QUALITY_HIGH;
+    SSTBC7Quality pinned = SSTBC7_QUALITY_HIGH;
     readQualitySetting(adaptive, pinned);
 
     // A backend with one encoder cannot climb a ladder, so adaptive selection on it would be a controller changing a number nothing reads. Said once, at INFO, rather than silently behaving as though the feature were on.
@@ -115,22 +115,22 @@ void ssBC7AdaptiveRefreshPolicy()
         if (!st->mWarnedNoProfiles)
         {
             st->mWarnedNoProfiles = true;
-            LL_INFOS("Squeeze") << "BC7 adaptive quality is inert: the linked block backend \"" << ssBC7BlockBackendName()
+            LL_INFOS("Squeeze") << "BC7 adaptive quality is inert: the linked block backend \"" << sstBC7BlockBackendName()
                                 << "\" has a single encoder, so there is no profile to select between and every record will be written at the one it has" << LL_ENDL;
         }
     }
 
     st->mAdaptive       = adaptive;
     st->mPinned         = pinned;
-    st->mUpgradeEnabled = gSavedSettings.getBOOL("SSSqueezeUpgradeIdle");
+    st->mUpgradeEnabled = gSavedSettings.getBOOL("SSTSqueezeUpgradeIdle");
 
     const F64 now = nowSeconds();
-    const SSBC7Quality start = adaptive ? bestQuality() : pinned;
+    const SSTBC7Quality start = adaptive ? bestQuality() : pinned;
     st->mLadder.reset(start, now);
     st->mQuality.store((U32)start, std::memory_order_relaxed);
 
     LL_INFOS("Squeeze") << "BC7 encode quality: " << (adaptive ? "adaptive" : "pinned by the user")
-                        << ", starting at " << ssBC7QualityName(start)
+                        << ", starting at " << sstBC7QualityName(start)
                         << ", idle re-encode of old records " << (st->mUpgradeEnabled.load() ? "on" : "off") << LL_ENDL;
 }
 
@@ -138,23 +138,23 @@ void ssBC7AdaptiveRefreshPolicy()
 // The hot path and the measurement
 // ---------------------------------------------------------------------------
 
-SSBC7Quality ssBC7AdaptiveQualityNow()
+SSTBC7Quality sstBC7AdaptiveQualityNow()
 {
     AdaptiveState* st = state();
     // The best profile is the answer when the controller never came up, which is the same answer the viewer gave before this feature existed. A missing controller must never mean "encode badly".
     if (!st) return bestQuality();
 
     const U32 q = st->mQuality.load(std::memory_order_relaxed);
-    return (q < (U32)SSBC7_QUALITY_COUNT) ? (SSBC7Quality)q : bestQuality();
+    return (q < (U32)SSTBC7_QUALITY_COUNT) ? (SSTBC7Quality)q : bestQuality();
 }
 
-SSBC7Quality ssBC7AdaptiveUpgradeTarget()
+SSTBC7Quality sstBC7AdaptiveUpgradeTarget()
 {
     // Always the best rung, never the profile currently in force. The upgrade pass only runs when the machine is idle, so aiming it at a profile some busy minute talked the controller into would have it rewrite records at the same quality they already have.
     return bestQuality();
 }
 
-void ssBC7AdaptiveNoteEncode(SSBC7Quality quality, U32 texels, F64 seconds)
+void sstBC7AdaptiveNoteEncode(SSTBC7Quality quality, U32 texels, F64 seconds)
 {
     AdaptiveState* st = state();
     if (!st) return;
@@ -165,7 +165,7 @@ void ssBC7AdaptiveNoteEncode(SSBC7Quality quality, U32 texels, F64 seconds)
     st->mWindow.add(quality, mpix, (F32)seconds, nowSeconds());
 }
 
-void ssBC7AdaptiveNoteBusy(bool busy)
+void sstBC7AdaptiveNoteBusy(bool busy)
 {
     AdaptiveState* st = state();
     if (!st) return;
@@ -175,13 +175,13 @@ void ssBC7AdaptiveNoteBusy(bool busy)
 }
 
 // <SS:Nexii/> Squeeze capacity-driven promotion - one atomic read; clamped because the decrement in a scope guard can briefly race the increment of another worker and read minus one.
-S32 ssBC7AdaptiveBusyWorkersNow()
+S32 sstBC7AdaptiveBusyWorkersNow()
 {
     AdaptiveState* st = state();
     return st ? llmax(0, st->mBusyWorkers.load()) : 0;
 }
 
-void ssBC7AdaptiveNoteUpgradeRunning(bool running)
+void sstBC7AdaptiveNoteUpgradeRunning(bool running)
 {
     AdaptiveState* st = state();
     if (!st) return;
@@ -190,22 +190,22 @@ void ssBC7AdaptiveNoteUpgradeRunning(bool running)
     else         --st->mUpgradeRunning;
 }
 
-void ssBC7AdaptiveNoteUpgradeFailed()
+void sstBC7AdaptiveNoteUpgradeFailed()
 {
     AdaptiveState* st = state();
     if (!st) return;
     ++st->mUpgradeFailed;
 }
 
-bool ssBC7AdaptiveUpgradeAllowed(std::string& out_reason)
+bool sstBC7AdaptiveUpgradeAllowed(std::string& out_reason)
 {
     AdaptiveState* st = state();
     if (!st)                              { out_reason = "the adaptive controller never initialised"; return false; }
-    if (!st->mUpgradeEnabled.load())      { out_reason = "SSSqueezeUpgradeIdle is off"; return false; }
+    if (!st->mUpgradeEnabled.load())      { out_reason = "SSTSqueezeUpgradeIdle is off"; return false; }
     if (!st->mBackendHasProfiles.load())  { out_reason = "this block backend has one encoder, so there is nothing to upgrade to"; return false; }
 
     // A machine that has just been told it cannot keep up with NEW work has no business redoing OLD work, whatever the promotion engine's own idle rule says. This is the second half of the control law rather than a separate policy: the ladder being off its best rung IS the statement that the CPU is short.
-    if (ssBC7AdaptiveQualityNow() != bestQuality())
+    if (sstBC7AdaptiveQualityNow() != bestQuality())
     {
         out_reason = "the controller has stepped down, so the machine is behind on new work and old work waits";
         return false;
@@ -217,23 +217,23 @@ bool ssBC7AdaptiveUpgradeAllowed(std::string& out_reason)
 // The decision
 // ---------------------------------------------------------------------------
 
-void ssBC7AdaptiveTick()
+void sstBC7AdaptiveTick()
 {
     AdaptiveState* st = state();
     if (!st) return;
 
     const F64 now = nowSeconds();
     if (now < st->mNextTick) return;
-    st->mNextTick = now + (F64)SSBC7_ADAPT_TICK_SECONDS;
+    st->mNextTick = now + (F64)SSTBC7_ADAPT_TICK_SECONDS;
 
     // A MOVING AVERAGE OF OCCUPANCY, NOT AN INSTANT SAMPLE. The pool is supply limited, so an instant sample taken on the main thread lands between fetches most of the time and reads zero - which on a machine that is quietly encoding all day would look broken. A time constant of roughly ten seconds is short enough to follow a teleport arrival and long enough not to flicker.
     const F32 busy_now = (F32)llmax(0, st->mBusyWorkers.load());
     st->mBusyAverage = st->mBusyAverage * 0.8f + busy_now * 0.2f;
 
-    const U32 workers = (U32)llmax(0, ssBC7EncodePoolWidth());
-    const U32 backlog = (U32)ssBC7EncodeWantListSize() + (U32)llmax(0, ssBC7EncodePendingCount());
+    const U32 workers = (U32)llmax(0, sstBC7EncodePoolWidth());
+    const U32 backlog = (U32)sstBC7EncodeWantListSize() + (U32)llmax(0, sstBC7EncodePendingCount());
 
-    SSBC7LadderInput in;
+    SSTBC7LadderInput in;
     in.mNow     = now;
     in.mBacklog = backlog;
 
@@ -241,17 +241,17 @@ void ssBC7AdaptiveTick()
         std::lock_guard<std::mutex> lock(st->mWindowMutex);
         in.mMpixPerTexture = st->mWindow.meanMpixPerTexture(now);
 
-        for (U32 q = 0; q < (U32)SSBC7_QUALITY_COUNT; ++q)
+        for (U32 q = 0; q < (U32)SSTBC7_QUALITY_COUNT; ++q)
         {
-            F32 per_worker = st->mWindow.rate((SSBC7Quality)q, now);
+            F32 per_worker = st->mWindow.rate((SSTBC7Quality)q, now);
             if (!(per_worker > 0.f))
             {
                 // Nothing has been encoded at this profile yet, so the benchmark seed stands in. It is only ever used to answer "what would the OTHER rung do", which is a question with no measurement available by definition the first time it is asked.
                 switch (q)
                 {
-                    case SSBC7_QUALITY_FAST:     per_worker = SSBC7_ADAPT_SEED_MPIX_FAST;     break;
-                    case SSBC7_QUALITY_BALANCED: per_worker = SSBC7_ADAPT_SEED_MPIX_BALANCED; break;
-                    default:                     per_worker = SSBC7_ADAPT_SEED_MPIX_HIGH;     break;
+                    case SSTBC7_QUALITY_FAST:     per_worker = SSTBC7_ADAPT_SEED_MPIX_FAST;     break;
+                    case SSTBC7_QUALITY_BALANCED: per_worker = SSTBC7_ADAPT_SEED_MPIX_BALANCED; break;
+                    default:                     per_worker = SSTBC7_ADAPT_SEED_MPIX_HIGH;     break;
                 }
             }
             // CAPACITY, not achieved throughput: what the pool could drain if it were fed, which is the only sense in which "would this profile keep up" is a question with an answer. The pool being idle because nothing has arrived must never read as the pool being slow.
@@ -262,7 +262,7 @@ void ssBC7AdaptiveTick()
     in.mPinned        = !st->mAdaptive.load();
     in.mPinnedQuality = st->mPinned;
 
-    const SSBC7Quality before = (SSBC7Quality)st->mQuality.load(std::memory_order_relaxed);
+    const SSTBC7Quality before = (SSTBC7Quality)st->mQuality.load(std::memory_order_relaxed);
     const bool changed = st->mLadder.update(in);
 
     st->mLastCapacity = in.mCapacityMpixPerSec[(U32)st->mLadder.quality()];
@@ -271,16 +271,16 @@ void ssBC7AdaptiveTick()
     if (changed)
     {
         // EVERY transition, at INFO, with the measurement and the backlog that caused it. A feature that silently changes quality is one nobody can debug, and this line is the whole of the audit trail: what it was, what it is, why, and the two numbers the decision was made from.
-        LL_INFOS("Squeeze") << "BC7 encode quality " << ssBC7QualityName(before) << " -> " << ssBC7QualityName(st->mLadder.quality())
-                            << ": " << ssBC7AdaptReasonName(st->mLadder.reason())
+        LL_INFOS("Squeeze") << "BC7 encode quality " << sstBC7QualityName(before) << " -> " << sstBC7QualityName(st->mLadder.quality())
+                            << ": " << sstBC7AdaptReasonName(st->mLadder.reason())
                             << ". Backlog " << backlog << " textures at about " << in.mMpixPerTexture
                             << " Mpix each, pool capacity " << in.mCapacityMpixPerSec[(U32)before]
                             << " Mpix/s over " << workers << " workers giving an estimated "
-                            << ssBC7AdaptDrainSeconds(backlog, in.mMpixPerTexture, in.mCapacityMpixPerSec[(U32)before])
-                            << " s to drain, against a step-down bar of " << SSBC7_ADAPT_DRAIN_SLOW_SECONDS
-                            << " s and a step-up bar of " << SSBC7_ADAPT_DRAIN_FAST_SECONDS << " s" << LL_ENDL;
+                            << sstBC7AdaptDrainSeconds(backlog, in.mMpixPerTexture, in.mCapacityMpixPerSec[(U32)before])
+                            << " s to drain, against a step-down bar of " << SSTBC7_ADAPT_DRAIN_SLOW_SECONDS
+                            << " s and a step-up bar of " << SSTBC7_ADAPT_DRAIN_FAST_SECONDS << " s" << LL_ENDL;
 
-        if (st->mLadder.quality() == SSBC7_QUALITY_FAST)
+        if (st->mLadder.quality() == SSTBC7_QUALITY_FAST)
         {
             // The bottom rung is worth saying out loud. ultrafast shares the portable backend's one blind spot - a 4x4 holding several unrelated hues scores about 11 dB - so records written here are genuinely poor, and the only reason it is on the ladder at all is that the idle upgrade pass will come back and redo them.
             LL_WARNS("Squeeze") << "BC7 encode quality is at its lowest rung: records written now will be visibly poor on blocks holding several unrelated colours, and are queued for re-encode by the idle upgrade pass once the machine catches up" << LL_ENDL;
@@ -292,9 +292,9 @@ void ssBC7AdaptiveTick()
 // The readout
 // ---------------------------------------------------------------------------
 
-SSBC7AdaptiveStats ssBC7AdaptiveStatsNow()
+SSTBC7AdaptiveStats sstBC7AdaptiveStatsNow()
 {
-    SSBC7AdaptiveStats out;
+    SSTBC7AdaptiveStats out;
 
     AdaptiveState* st = state();
     if (!st) return out;
@@ -307,37 +307,37 @@ SSBC7AdaptiveStats ssBC7AdaptiveStatsNow()
     out.mChanges  = st->mLadder.changes();
 
     // A single-encoder backend reads as "pinned" to the ladder, because that is exactly how it is driven - but saying "pinned by the user setting" to somebody who pinned nothing is a lie, so the readout names the real reason instead.
-    if (!st->mBackendHasProfiles.load()) out.mReason = (U8)SSBC7_ADAPT_NO_BACKEND;
+    if (!st->mBackendHasProfiles.load()) out.mReason = (U8)SSTBC7_ADAPT_NO_BACKEND;
 
-    out.mWorkers     = (U32)llmax(0, ssBC7EncodePoolWidth());
+    out.mWorkers     = (U32)llmax(0, sstBC7EncodePoolWidth());
     out.mWorkersBusy = st->mBusyAverage;
 
     {
         std::lock_guard<std::mutex> lock(st->mWindowMutex);
         out.mBusySecondsTotal     = st->mWindow.busySeconds();
         out.mAggregateMpixPerSec  = st->mWindow.aggregateRate(now);
-        for (U32 q = 0; q < (U32)SSBC7_QUALITY_COUNT; ++q)
+        for (U32 q = 0; q < (U32)SSTBC7_QUALITY_COUNT; ++q)
         {
-            out.mProfileMpixPerSec[q] = st->mWindow.rate((SSBC7Quality)q, now);
-            out.mProfileSamples[q]    = st->mWindow.samples((SSBC7Quality)q, now);
+            out.mProfileMpixPerSec[q] = st->mWindow.rate((SSTBC7Quality)q, now);
+            out.mProfileSamples[q]    = st->mWindow.samples((SSTBC7Quality)q, now);
         }
     }
 
     out.mCapacityMpixPerSec = st->mLastCapacity;
-    out.mBacklog            = (U32)ssBC7EncodeWantListSize() + (U32)llmax(0, ssBC7EncodePendingCount());
+    out.mBacklog            = (U32)sstBC7EncodeWantListSize() + (U32)llmax(0, sstBC7EncodePendingCount());
     out.mDrainSeconds       = st->mLadder.drainSeconds();
 
     out.mUpgradeRunning = st->mUpgradeRunning.load() > 0;
     out.mUpgradeFailed  = st->mUpgradeFailed.load();
 
-    if (SSBC7Store* store = SSBC7Store::getInstance())
+    if (SSTBC7Store* store = SSTBC7Store::getInstance())
     {
         // Both of these are counter reads rather than index walks, which is what makes it safe to call this every frame from an overlay.
         store->qualityHistogram(out.mRecordsAtQuality);
         out.mUpgraded = store->upgradesApplied();
 
         const U32 best = (U32)bestQuality();
-        for (U32 q = 0; q < (U32)SSBC7_QUALITY_COUNT; ++q)
+        for (U32 q = 0; q < (U32)SSTBC7_QUALITY_COUNT; ++q)
         {
             if (q != best) out.mBelowBest += out.mRecordsAtQuality[q];
         }
@@ -346,16 +346,16 @@ SSBC7AdaptiveStats ssBC7AdaptiveStatsNow()
     return out;
 }
 
-std::string ssBC7AdaptiveMetricsString()
+std::string sstBC7AdaptiveMetricsString()
 {
     AdaptiveState* st = state();
     if (!st) return "BC7 adaptive quality not started";
 
-    const SSBC7AdaptiveStats s = ssBC7AdaptiveStatsNow();
+    const SSTBC7AdaptiveStats s = sstBC7AdaptiveStatsNow();
 
     return llformat("BC7 quality: %s (%s), %u changes | %.1f of %u workers busy, %.1f Mpix/s achieved, %.1f Mpix/s capacity | backlog %u textures, %.0f s to drain | upgraded %u, %u still below best, %u gave up",
-                    ssBC7QualityName((SSBC7Quality)s.mQuality),
-                    ssBC7AdaptReasonName((ESSBC7AdaptReason)s.mReason),
+                    sstBC7QualityName((SSTBC7Quality)s.mQuality),
+                    sstBC7AdaptReasonName((ESSBC7AdaptReason)s.mReason),
                     s.mChanges,
                     s.mWorkersBusy, s.mWorkers,
                     s.mAggregateMpixPerSec, s.mCapacityMpixPerSec,

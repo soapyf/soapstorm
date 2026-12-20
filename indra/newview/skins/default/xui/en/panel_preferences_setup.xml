@@ -492,7 +492,7 @@
 		</text>
 		<slider
 		 can_edit_text="true"
-		 control_name="SSROCDiskBudgetMB"
+		 control_name="SSTROCDiskBudgetMB"
 		 decimal_digits="0"
 		 follows="left|top"
 		 height="15"

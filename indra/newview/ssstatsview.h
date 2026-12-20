@@ -15,7 +15,7 @@
 // A read-only overlay in the style of the texture console: translucent background, monospaced lines, no interaction. Toggled from Advanced > Consoles alongside the stock consoles rather than being a floater, because it wants to sit over the world while you move around rather than take focus.
 //
 // Everything it shows is read from counters the features already maintain, so having it open changes nothing about their behaviour.
-class SSStatsView : public LLView
+class SSTStatsView : public LLView
 {
 public:
     struct Params : public LLInitParam::Block<Params, LLView::Params>
@@ -23,8 +23,8 @@ public:
         Params() {}
     };
 
-    SSStatsView(const Params& p);
-    virtual ~SSStatsView();
+    SSTStatsView(const Params& p);
+    virtual ~SSTStatsView();
 
     void draw() override;
 
@@ -36,6 +36,6 @@ private:
     std::vector<std::pair<std::string, bool> > mLines;
 };
 
-extern SSStatsView* gSSStatsView;
+extern SSTStatsView* gSSStatsView;
 
 #endif // SS_STATSVIEW_H

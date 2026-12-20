@@ -172,7 +172,7 @@ S32 LLImageGL::sMaxCategories = 1 ;
 
 //optimization for when we don't need to calculate mIsMask
 bool LLImageGL::sSkipAnalyzeAlpha;
-S32  LLImageGL::sSSAlphaMaskTrustedDiscard = 2; // <SS:Nexii/> see analyzeAlpha; set from SSAlphaMaskTrustedDiscard
+S32  LLImageGL::sSSAlphaMaskTrustedDiscard = 2; // <SS:Nexii/> see analyzeAlpha; set from SSTAlphaMaskTrustedDiscard
 U32  LLImageGL::sScratchPBO = 0;
 U32  LLImageGL::sScratchPBOSize = 0;
 U32* LLImageGL::sManualScratch = nullptr;
@@ -2702,7 +2702,7 @@ void LLImageGL::updatePickMask(S32 width, S32 height, const U8* data_in)
     }
 }
 
-// <SS:Nexii> Squeeze - the mNeedsAlphaAndPickMask gate is deliberately NOT consulted. calcAlphaChannelOffsetAndStride latches it off for a compressed format and nothing turns it back on, so honouring it here would refuse every mask this function exists to install; getMask itself reads only mPickMask. The size check mirrors createPickMask's arithmetic exactly, so a mask built by ssBC7BuildPickMask for the same geometry always fits and anything else is rejected.
+// <SS:Nexii> Squeeze - the mNeedsAlphaAndPickMask gate is deliberately NOT consulted. calcAlphaChannelOffsetAndStride latches it off for a compressed format and nothing turns it back on, so honouring it here would refuse every mask this function exists to install; getMask itself reads only mPickMask. The size check mirrors createPickMask's arithmetic exactly, so a mask built by sstBC7BuildPickMask for the same geometry always fits and anything else is rejected.
 bool LLImageGL::ssSetPickMask(S32 width, S32 height, const U8* bits, U32 bytes)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;

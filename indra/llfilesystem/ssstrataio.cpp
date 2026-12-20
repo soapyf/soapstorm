@@ -26,15 +26,15 @@
 
 namespace
 {
-    // Every offset in this store is bounded by SSSTRATA_VOLUME_CAP for volumes and by record count times 64 for the index, so a 32 bit fseek is always enough; the guard is here so that stops being an assumption if either bound ever moves.
-    bool ssStrataWriteAt(LLFILE* f, U64 offset, const void* data, size_t bytes)
+    // Every offset in this store is bounded by SSTSTRATA_VOLUME_CAP for volumes and by record count times 64 for the index, so a 32 bit fseek is always enough; the guard is here so that stops being an assumption if either bound ever moves.
+    bool sstStrataWriteAt(LLFILE* f, U64 offset, const void* data, size_t bytes)
     {
         if (offset > 0x7FFFFFFFull) return false;
         if (fseek(f, (long)offset, SEEK_SET) != 0) return false;
         return fwrite(data, 1, bytes, f) == bytes;
     }
 
-    LLFILE* ssStrataOpenRW(const std::string& path)
+    LLFILE* sstStrataOpenRW(const std::string& path)
     {
         LLFILE* f = LLFile::fopen(path, "r+b");
         if (!f) f = LLFile::fopen(path, "w+b");
@@ -43,93 +43,93 @@ namespace
 
 }
 
-std::atomic<SSStrataStore*> SSStrataStore::sLive[SSSTRATA_TENANT_COUNT] = {};
+std::atomic<SSTStrataStore*> SSTStrataStore::sLive[SSTSTRATA_TENANT_COUNT] = {};
 
 // LEAKED ON PURPOSE, one per tenant. A store that is never destroyed cannot be resurrected by a fetch thread
 // arriving during shutdown, which is the hazard live() exists to sidestep, and it cannot be torn down out of
 // order against LLDiskCache or LLTextureCache either. Teardown is shutdownStore(), which unpublishes the
 // instance and prints the session's metrics; what the operating system reclaims afterwards is not this file's
 // business. The pointers are function-local statics so construction is thread safe without a lock of our own.
-SSStrataStore& SSStrataStore::tier(ESSStrataTenant tenant)
+SSTStrataStore& SSTStrataStore::tier(ESSStrataTenant tenant)
 {
-    static SSStrataStore* stores[SSSTRATA_TENANT_COUNT] = {};
+    static SSTStrataStore* stores[SSTSTRATA_TENANT_COUNT] = {};
     static std::once_flag once;
     std::call_once(once, []()
     {
-        for (U32 i = 0; i < SSSTRATA_TENANT_COUNT; ++i)
+        for (U32 i = 0; i < SSTSTRATA_TENANT_COUNT; ++i)
         {
-            stores[i] = new SSStrataStore();
+            stores[i] = new SSTStrataStore();
             stores[i]->mTenant = (ESSStrataTenant)i;
-            stores[i]->mConfig.mTag = ssStrataTenantName((ESSStrataTenant)i);
+            stores[i]->mConfig.mTag = sstStrataTenantName((ESSStrataTenant)i);
         }
     });
-    if (tenant >= SSSTRATA_TENANT_COUNT) tenant = SSSTRATA_TENANT_ASSETS;
+    if (tenant >= SSTSTRATA_TENANT_COUNT) tenant = SSTSTRATA_TENANT_ASSETS;
     return *stores[tenant];
 }
 
-void SSStrataStore::configure(const Config& cfg)
+void SSTStrataStore::configure(const Config& cfg)
 {
     mConfig = cfg;
     // The tenant's own name wins over whatever the caller left in the struct, because a mislabelled log line is worse than an unlabelled one.
-    mConfig.mTag = ssStrataTenantName(mTenant);
+    mConfig.mTag = sstStrataTenantName(mTenant);
 }
 
-SSStrataStore::SSStrataStore()
+SSTStrataStore::SSTStrataStore()
 {
     // 32 KB of frontiers, allocated once, so the budget can be enforced against what the volumes actually occupy rather than against the sum of live object sizes.
-    mVolFrontier.assign((size_t)SSSTRATA_MAX_VOLUMES, (U64)0);
+    mVolFrontier.assign((size_t)SSTSTRATA_MAX_VOLUMES, (U64)0);
 }
 
-SSStrataStore::~SSStrataStore()
+SSTStrataStore::~SSTStrataStore()
 {
     sLive[mTenant].store(nullptr, std::memory_order_release);
 }
 
-std::string SSStrataStore::indexPath() const
+std::string SSTStrataStore::indexPath() const
 {
-    return gDirUtilp->add(mStoreDir, SSSTRATA_IDX_NAME);
+    return gDirUtilp->add(mStoreDir, SSTSTRATA_IDX_NAME);
 }
 
-std::string SSStrataStore::volumePath(U32 volume) const
+std::string SSTStrataStore::volumePath(U32 volume) const
 {
     return gDirUtilp->add(mStoreDir, llformat("strata_%03u.dat", volume));
 }
 
-U64 SSStrataStore::allocatedBytes() const
+U64 SSTStrataStore::allocatedBytes() const
 {
     // The sum of the volume frontiers plus the index file, which is what the user paid for on disk. A total built on live object sizes would let the tier sit permanently over the slider, because a tombstone drops the object's bytes from that total instantly while the disk does not move until the unlink.
-    return mAllocBytes.load() + (U64)SSSTRATA_HEADER_SIZE + (U64)mRecordCursor.load() * SSSTRATA_RECORD_SIZE;
+    return mAllocBytes.load() + (U64)SSTSTRATA_HEADER_SIZE + (U64)mRecordCursor.load() * SSTSTRATA_RECORD_SIZE;
 }
 
-U32 SSStrataStore::volumeCount() const
+U32 SSTStrataStore::volumeCount() const
 {
     std::lock_guard<std::mutex> lock(mStoreMutex);
     U32 n = 0;
-    for (U32 v = 0; v < SSSTRATA_MAX_VOLUMES; ++v)
+    for (U32 v = 0; v < SSTSTRATA_MAX_VOLUMES; ++v)
     {
         if (mVolFrontier[v] != 0) ++n;
     }
     return n;
 }
 
-void SSStrataStore::setBudgetBytes(U64 bytes)
+void SSTStrataStore::setBudgetBytes(U64 bytes)
 {
     mBudgetBytes = bytes;
 }
 
-// The rollover threshold is derived from the budget rather than fixed, for the reason written down beside SSBC7_SEGMENT_BUCKETS: reclaim is one unlink, so the number of volumes IS the precision of one kill. At the shipped 16384 MB disk cache budget this lands on the 256 MiB runtime ceiling and sixty-four buckets; at a 512 MB budget it lands on the 16 MiB floor, which is what keeps a small cache from being a single file that has to be thrown away whole.
-void SSStrataStore::deriveVolumeCap()
+// The rollover threshold is derived from the budget rather than fixed, for the reason written down beside SSTBC7_SEGMENT_BUCKETS: reclaim is one unlink, so the number of volumes IS the precision of one kill. At the shipped 16384 MB disk cache budget this lands on the 256 MiB runtime ceiling and sixty-four buckets; at a 512 MB budget it lands on the 16 MiB floor, which is what keeps a small cache from being a single file that has to be thrown away whole.
+void SSTStrataStore::deriveVolumeCap()
 {
     const U64 budget = mBudgetBytes.load();
-    U64 cap = budget / SSSTRATA_VOLUME_BUCKETS;
-    if (cap < SSSTRATA_VOLUME_CAP_MIN) cap = SSSTRATA_VOLUME_CAP_MIN;
-    if (cap > SSSTRATA_VOLUME_CAP_MAX) cap = SSSTRATA_VOLUME_CAP_MAX;
-    cap = (cap + (SSSTRATA_ALIGN - 1)) & ~(U64)(SSSTRATA_ALIGN - 1);
-    if (cap > SSSTRATA_VOLUME_CAP) cap = SSSTRATA_VOLUME_CAP;   // never past the FORMAT ceiling, which is what deserializeRecord validates against
+    U64 cap = budget / SSTSTRATA_VOLUME_BUCKETS;
+    if (cap < SSTSTRATA_VOLUME_CAP_MIN) cap = SSTSTRATA_VOLUME_CAP_MIN;
+    if (cap > SSTSTRATA_VOLUME_CAP_MAX) cap = SSTSTRATA_VOLUME_CAP_MAX;
+    cap = (cap + (SSTSTRATA_ALIGN - 1)) & ~(U64)(SSTSTRATA_ALIGN - 1);
+    if (cap > SSTSTRATA_VOLUME_CAP) cap = SSTSTRATA_VOLUME_CAP;   // never past the FORMAT ceiling, which is what deserializeRecord validates against
     mVolumeCap = cap;
 }
 
-void SSStrataStore::initStore(const std::string& cache_dir, U64 budget_bytes)
+void SSTStrataStore::initStore(const std::string& cache_dir, U64 budget_bytes)
 {
     if (mInitialized) return;
     if (cache_dir.empty())
@@ -139,14 +139,14 @@ void SSStrataStore::initStore(const std::string& cache_dir, U64 budget_bytes)
     }
 
     // TWO TENANTS MUST NEVER SHARE A DIRECTORY. Their indexes have the same name and their volumes the same numbering, so a mis-set cache path that pointed both at one place would have each store treat the other's volumes as orphans and unlink them. The check costs one string compare at startup and turns a silent mutual wipe into a refusal that says so.
-    const std::string want_dir = gDirUtilp->add(cache_dir, SSSTRATA_DIR_NAME);
-    for (U32 i = 0; i < SSSTRATA_TENANT_COUNT; ++i)
+    const std::string want_dir = gDirUtilp->add(cache_dir, SSTSTRATA_DIR_NAME);
+    for (U32 i = 0; i < SSTSTRATA_TENANT_COUNT; ++i)
     {
         if ((ESSStrataTenant)i == mTenant) continue;
-        const SSStrataStore* other = sLive[i].load(std::memory_order_acquire);
+        const SSTStrataStore* other = sLive[i].load(std::memory_order_acquire);
         if (other && other->mStoreDir == want_dir)
         {
-            LL_WARNS("Strata") << "Strata[" << mConfig.mTag << "] not started: " << want_dir << " is already being served by the " << ssStrataTenantName((ESSStrataTenant)i) << " tier" << LL_ENDL;
+            LL_WARNS("Strata") << "Strata[" << mConfig.mTag << "] not started: " << want_dir << " is already being served by the " << sstStrataTenantName((ESSStrataTenant)i) << " tier" << LL_ENDL;
             return;
         }
     }
@@ -191,12 +191,12 @@ void SSStrataStore::initStore(const std::string& cache_dir, U64 budget_bytes)
                        << (mReadOnly ? ", READ-ONLY second instance" : "") << LL_ENDL;
 }
 
-void SSStrataStore::beginShutdown()
+void SSTStrataStore::beginShutdown()
 {
     mShuttingDown = true;
 }
 
-void SSStrataStore::shutdownStore()
+void SSTStrataStore::shutdownStore()
 {
     // Unpublished FIRST, so a gate that is already past its own null check finishes against a store that is
     // still fully formed and every gate arriving after this one behaves as though the tier were switched off.
@@ -213,19 +213,19 @@ void SSStrataStore::shutdownStore()
 // Recovery
 // ---------------------------------------------------------------------------
 
-bool SSStrataStore::loadIndex()
+bool SSTStrataStore::loadIndex()
 {
     const std::string path = indexPath();
 
     // Every session-scoped counter is reset here rather than assumed clean, because initStore can legitimately run more than once and a record count carried over would place the next append past a slot nobody ever wrote - leaving a hole of zeros that fails its checksum and truncates the whole index on the next startup.
     mCurrentVolume = 0;
-    mVolumeEnd = SSSTRATA_VOL_HEADER_SIZE;
+    mVolumeEnd = SSTSTRATA_VOL_HEADER_SIZE;
     mRecordCursor = 0;
     mLiveRecords = 0;
     mAllocBytes = 0;
     mVolumeHigh = 0;
-    mDyingVolume = SSSTRATA_MAX_VOLUMES;
-    mVolFrontier.assign((size_t)SSSTRATA_MAX_VOLUMES, (U64)0);
+    mDyingVolume = SSTSTRATA_MAX_VOLUMES;
+    mVolFrontier.assign((size_t)SSTSTRATA_MAX_VOLUMES, (U64)0);
     mFreeVolumes.clear();
     {
         std::lock_guard<std::mutex> lock(mMapMutex);
@@ -242,23 +242,23 @@ bool SSStrataStore::loadIndex()
         return true;
     }
 
-    U8 header[SSSTRATA_HEADER_SIZE];
-    const bool read_header = fread(header, 1, SSSTRATA_HEADER_SIZE, f) == SSSTRATA_HEADER_SIZE;
-    if (!read_header || !ssStrataParseIndexHeader(header, mDiskCacheVersion))
+    U8 header[SSTSTRATA_HEADER_SIZE];
+    const bool read_header = fread(header, 1, SSTSTRATA_HEADER_SIZE, f) == SSTSTRATA_HEADER_SIZE;
+    if (!read_header || !sstStrataParseIndexHeader(header, mDiskCacheVersion))
     {
         LLFile::close(f);
         return false;
     }
 
     // One sequential pass. The first record that fails its own checksum ends the index: everything after a torn append is unreachable by construction, and the next append overwrites it.
-    std::unordered_map<LLUUID, SSStrataRecord> index;
+    std::unordered_map<LLUUID, SSTStrataRecord> index;
     U32 count = 0;
-    U8 buf[SSSTRATA_RECORD_SIZE];
+    U8 buf[SSTSTRATA_RECORD_SIZE];
 
-    while (fread(buf, 1, SSSTRATA_RECORD_SIZE, f) == SSSTRATA_RECORD_SIZE)
+    while (fread(buf, 1, SSTSTRATA_RECORD_SIZE, f) == SSTSTRATA_RECORD_SIZE)
     {
-        SSStrataRecord rec;
-        if (!ssStrataDeserializeRecord(buf, rec))
+        SSTStrataRecord rec;
+        if (!sstStrataDeserializeRecord(buf, rec))
         {
             ++mMetrics.mRecordsRejected;
             break;
@@ -273,25 +273,25 @@ bool SSStrataStore::loadIndex()
     LLFile::close(f);
 
     // SECOND PASS, OVER THE SURVIVORS ONLY. Deriving the frontiers inside the loop above would accumulate the ends of superseded and tombstoned records too, so after a kill the next startup would park the write head at the dead volume's old logical end and the first append would re-grow the file that had just been deleted, as a hole. Taken over the final map instead, a fully dead volume derives a frontier of nothing at all, which is what makes id reuse work without an allocator.
-    std::vector<U64> volume_end((size_t)SSSTRATA_MAX_VOLUMES, (U64)0);
+    std::vector<U64> volume_end((size_t)SSTSTRATA_MAX_VOLUMES, (U64)0);
 
     for (const auto& entry : index)
     {
-        const SSStrataRecord& rec = entry.second;
+        const SSTStrataRecord& rec = entry.second;
         const U64 end = rec.blobEnd();
         if (end > volume_end[rec.mVolume]) volume_end[rec.mVolume] = end;
     }
 
     U64 alloc = 0;
-    for (U32 v = 0; v < SSSTRATA_MAX_VOLUMES; ++v)
+    for (U32 v = 0; v < SSTSTRATA_MAX_VOLUMES; ++v)
     {
         if (volume_end[v] == 0) continue;
-        mVolFrontier[v] = llmax(volume_end[v], (U64)SSSTRATA_VOL_HEADER_SIZE);
+        mVolFrontier[v] = llmax(volume_end[v], (U64)SSTSTRATA_VOL_HEADER_SIZE);
         alloc += mVolFrontier[v];
         mCurrentVolume = v;   // the write head is the highest volume still holding a LIVE record
         mVolumeHigh = v;
     }
-    mVolumeEnd = mVolFrontier[mCurrentVolume] ? mVolFrontier[mCurrentVolume] : (U64)SSSTRATA_VOL_HEADER_SIZE;
+    mVolumeEnd = mVolFrontier[mCurrentVolume] ? mVolFrontier[mCurrentVolume] : (U64)SSTSTRATA_VOL_HEADER_SIZE;
     mAllocBytes = alloc;
 
     // The free list is derived, never persisted: every id below the head that no live record points into is reusable, and the orphan sweep is what makes sure any file still sitting on one of them is gone.
@@ -311,26 +311,26 @@ bool SSStrataStore::loadIndex()
     return true;
 }
 
-bool SSStrataStore::writeIndexHeader()
+bool SSTStrataStore::writeIndexHeader()
 {
     if (mReadOnly) return false;
 
     std::vector<U8> header;
-    ssStrataBuildIndexHeader(mDiskCacheVersion, header);
+    sstStrataBuildIndexHeader(mDiskCacheVersion, header);
 
-    LLFILE* f = ssStrataOpenRW(indexPath());
+    LLFILE* f = sstStrataOpenRW(indexPath());
     if (!f)
     {
         LL_WARNS("Strata") << "Strata[" << mConfig.mTag << "] could not create its index at " << indexPath() << " (errno " << errno << "); the tier stays empty this session" << LL_ENDL;
         return false;
     }
-    const bool ok = ssStrataWriteAt(f, 0, header.data(), header.size()) && fflush(f) == 0;
+    const bool ok = sstStrataWriteAt(f, 0, header.data(), header.size()) && fflush(f) == 0;
     LLFile::close(f);
     return ok;
 }
 
 // Deletes any volume file no live record points into. Runs at startup only, where it is also the cleanup for a crash between a kill's index write and its unlink.
-void SSStrataStore::sweepOrphanVolumes()
+void SSTStrataStore::sweepOrphanVolumes()
 {
     if (mReadOnly || mStoreDir.empty()) return;
 
@@ -354,7 +354,7 @@ void SSStrataStore::sweepOrphanVolumes()
             if (digits.find_first_not_of("0123456789") != std::string::npos) continue;
 
             const U32 id = (U32)strtoul(digits.c_str(), NULL, 10);
-            if (id >= SSSTRATA_MAX_VOLUMES) continue;
+            if (id >= SSTSTRATA_MAX_VOLUMES) continue;
             if (llformat("strata_%03u.dat", id) != name) continue;
 
             const std::string path = gDirUtilp->add(mStoreDir, name);
@@ -400,37 +400,37 @@ void SSStrataStore::sweepOrphanVolumes()
 // Volumes
 // ---------------------------------------------------------------------------
 
-bool SSStrataStore::ensureVolume(U32 volume)
+bool SSTStrataStore::ensureVolume(U32 volume)
 {
     // Caller holds mStoreMutex.
     const std::string path = volumePath(volume);
     const bool exists = gDirUtilp->fileExists(path);
 
     // A reused id whose file survived a failed unlink is NOT empty. The frontier is the store's own opinion of how much of this volume is real, so anything at or below the header offset is treated as fresh and gets its header rewritten; stale blobs past the new write point remain, and are harmless only because every read checks the blob's uuid against the one it asked for.
-    if (exists && mVolFrontier[volume] > (U64)SSSTRATA_VOL_HEADER_SIZE) return true;
+    if (exists && mVolFrontier[volume] > (U64)SSTSTRATA_VOL_HEADER_SIZE) return true;
 
     // The directory can vanish under a running session - a mid-session cache clear deletes it - and the next pack pass has to find a home rather than silently failing every append for the rest of the session.
     LLFile::mkdir(mStoreDir);
 
     std::vector<U8> header;
-    ssStrataBuildVolumeHeader(volume, header);
+    sstStrataBuildVolumeHeader(volume, header);
 
-    LLFILE* f = ssStrataOpenRW(path);
+    LLFILE* f = sstStrataOpenRW(path);
     if (!f) return false;
-    const bool ok = ssStrataWriteAt(f, 0, header.data(), header.size());
+    const bool ok = sstStrataWriteAt(f, 0, header.data(), header.size());
     LLFile::close(f);
 
     // A volume that exists costs its header even before the first blob lands, and the budget is enforced against what exists.
-    if (ok && mVolFrontier[volume] < (U64)SSSTRATA_VOL_HEADER_SIZE)
+    if (ok && mVolFrontier[volume] < (U64)SSTSTRATA_VOL_HEADER_SIZE)
     {
-        mAllocBytes += (U64)SSSTRATA_VOL_HEADER_SIZE - mVolFrontier[volume];
-        mVolFrontier[volume] = SSSTRATA_VOL_HEADER_SIZE;
+        mAllocBytes += (U64)SSTSTRATA_VOL_HEADER_SIZE - mVolFrontier[volume];
+        mVolFrontier[volume] = SSTSTRATA_VOL_HEADER_SIZE;
     }
     return ok;
 }
 
-// Caller holds mStoreMutex. Hands out the lowest reclaimed id before growing the head, because SSSTRATA_MAX_VOLUMES is consumed at the rate the tier is WRITTEN rather than the rate it grows.
-bool SSStrataStore::allocateVolume(U32& out_volume)
+// Caller holds mStoreMutex. Hands out the lowest reclaimed id before growing the head, because SSTSTRATA_MAX_VOLUMES is consumed at the rate the tier is WRITTEN rather than the rate it grows.
+bool SSTStrataStore::allocateVolume(U32& out_volume)
 {
     while (!mFreeVolumes.empty())
     {
@@ -442,17 +442,17 @@ bool SSStrataStore::allocateVolume(U32& out_volume)
         return true;
     }
 
-    if (mVolumeHigh + 1 >= SSSTRATA_MAX_VOLUMES) return false;
+    if (mVolumeHigh + 1 >= SSTSTRATA_MAX_VOLUMES) return false;
     out_volume = ++mVolumeHigh;
     return true;
 }
 
-bool SSStrataStore::appendBlob(const std::vector<U8>& blob, U16& out_volume, U64& out_offset)
+bool SSTStrataStore::appendBlob(const std::vector<U8>& blob, U16& out_volume, U64& out_offset)
 {
-    // Caller holds mStoreMutex. Every blob starts on a SSSTRATA_ALIGN boundary so a future mapped or direct-IO reader never has to care about alignment.
-    U64 offset = (mVolumeEnd + (SSSTRATA_ALIGN - 1)) & ~(U64)(SSSTRATA_ALIGN - 1);
+    // Caller holds mStoreMutex. Every blob starts on a SSTSTRATA_ALIGN boundary so a future mapped or direct-IO reader never has to care about alignment.
+    U64 offset = (mVolumeEnd + (SSTSTRATA_ALIGN - 1)) & ~(U64)(SSTSTRATA_ALIGN - 1);
 
-    // The runtime cap, not the format ceiling. See the note beside SSSTRATA_VOLUME_CAP_MIN for why the two must stay different numbers.
+    // The runtime cap, not the format ceiling. See the note beside SSTSTRATA_VOLUME_CAP_MIN for why the two must stay different numbers.
     if (offset + blob.size() > mVolumeCap)
     {
         U32 next = 0;
@@ -462,17 +462,17 @@ bool SSStrataStore::appendBlob(const std::vector<U8>& blob, U16& out_volume, U64
             return false;
         }
         mCurrentVolume = next;
-        mVolumeEnd = SSSTRATA_VOL_HEADER_SIZE;
-        offset = SSSTRATA_VOL_HEADER_SIZE;
+        mVolumeEnd = SSTSTRATA_VOL_HEADER_SIZE;
+        offset = SSTSTRATA_VOL_HEADER_SIZE;
     }
 
     if (!ensureVolume(mCurrentVolume)) return false;
 
-    LLFILE* f = ssStrataOpenRW(volumePath(mCurrentVolume));
+    LLFILE* f = sstStrataOpenRW(volumePath(mCurrentVolume));
     if (!f) return false;
 
     // Handles are opened and closed per pass rather than held: an open handle defeats the directory-level wipe that clearCache relies on, and one open plus one close per pack batch is nothing next to the batch itself.
-    const bool ok = ssStrataWriteAt(f, offset, blob.data(), blob.size());
+    const bool ok = sstStrataWriteAt(f, offset, blob.data(), blob.size());
     LLFile::close(f);
     if (!ok) return false;
 
@@ -488,24 +488,24 @@ bool SSStrataStore::appendBlob(const std::vector<U8>& blob, U16& out_volume, U64
 }
 
 // One open, one write, one flush for the whole batch. A per-record open would turn a 64 byte durability point into thousands of them, and one pack pass is thousands of records.
-bool SSStrataStore::appendIndexRecords(const std::vector<SSStrataRecord>& recs)
+bool SSTStrataStore::appendIndexRecords(const std::vector<SSTStrataRecord>& recs)
 {
     // Caller holds mStoreMutex.
     if (recs.empty()) return true;
     if (mReadOnly) return false;
 
     std::vector<U8> buf;
-    buf.resize(recs.size() * SSSTRATA_RECORD_SIZE);
+    buf.resize(recs.size() * SSTSTRATA_RECORD_SIZE);
     for (size_t i = 0; i < recs.size(); ++i)
     {
-        ssStrataSerializeRecord(recs[i], buf.data() + i * SSSTRATA_RECORD_SIZE);
+        sstStrataSerializeRecord(recs[i], buf.data() + i * SSTSTRATA_RECORD_SIZE);
     }
 
-    const U64 offset = (U64)SSSTRATA_HEADER_SIZE + (U64)mRecordCursor.load() * SSSTRATA_RECORD_SIZE;
+    const U64 offset = (U64)SSTSTRATA_HEADER_SIZE + (U64)mRecordCursor.load() * SSTSTRATA_RECORD_SIZE;
 
-    LLFILE* f = ssStrataOpenRW(indexPath());
+    LLFILE* f = sstStrataOpenRW(indexPath());
     if (!f) return false;
-    const bool ok = ssStrataWriteAt(f, offset, buf.data(), buf.size()) && fflush(f) == 0;
+    const bool ok = sstStrataWriteAt(f, offset, buf.data(), buf.size()) && fflush(f) == 0;
     LLFile::close(f);
     if (!ok) return false;
 
@@ -514,7 +514,7 @@ bool SSStrataStore::appendIndexRecords(const std::vector<SSStrataRecord>& recs)
 }
 
 // The ONLY delete of a volume in the whole tier. The generation is re-checked HERE, under the lock, and the unlink happens while it is still held: checking it only afterwards leaves a window in which a pass descheduled just before the unlink wakes up after a purgeAll has recreated the directory and unlinks a file the fresh index is already using.
-bool SSStrataStore::killVolumeFile(U32 volume, U32 expect_generation)
+bool SSTStrataStore::killVolumeFile(U32 volume, U32 expect_generation)
 {
     std::lock_guard<std::mutex> lock(mStoreMutex);
 
@@ -526,15 +526,15 @@ bool SSStrataStore::killVolumeFile(U32 volume, U32 expect_generation)
 
     if (mReadOnly) return false;
     if (mStoreDir.empty()) return false;
-    if (volume >= SSSTRATA_MAX_VOLUMES) return false;
+    if (volume >= SSTSTRATA_MAX_VOLUMES) return false;
 
     // The last component of the store directory must be the store's own name. This is the guard that stands between a mis-set cache path and deleting somebody's documents.
     const std::string& delim = gDirUtilp->getDirDelimiter();
     const size_t cut = mStoreDir.find_last_of(delim);
     const std::string leaf = (cut == std::string::npos) ? mStoreDir : mStoreDir.substr(cut + 1);
-    if (leaf != std::string(SSSTRATA_DIR_NAME))
+    if (leaf != std::string(SSTSTRATA_DIR_NAME))
     {
-        LL_WARNS("Strata") << "Strata[" << mConfig.mTag << "] refused to delete inside " << mStoreDir << ": that is not a " << SSSTRATA_DIR_NAME << " directory" << LL_ENDL;
+        LL_WARNS("Strata") << "Strata[" << mConfig.mTag << "] refused to delete inside " << mStoreDir << ": that is not a " << SSTSTRATA_DIR_NAME << " directory" << LL_ENDL;
         return false;
     }
 
@@ -549,7 +549,7 @@ bool SSStrataStore::killVolumeFile(U32 volume, U32 expect_generation)
 // Reads
 // ---------------------------------------------------------------------------
 
-bool SSStrataStore::readPayload(const SSStrataRecord& rec, S32 offset, U8* dst, S32 bytes, S32& out_read)
+bool SSTStrataStore::readPayload(const SSTStrataRecord& rec, S32 offset, U8* dst, S32 bytes, S32& out_read)
 {
     out_read = 0;
     if (offset < 0 || bytes <= 0 || !dst) return false;
@@ -567,8 +567,8 @@ bool SSStrataStore::readPayload(const SSStrataRecord& rec, S32 offset, U8* dst, 
     }
 
     // The header read is the price of the identity check, and it is the only thing this path costs over the loose file it replaced: one open, two reads, one close against one open, one seek, one read.
-    U8 hdr[SSSTRATA_BLOB_HEADER_SIZE];
-    bool ok = fseek(f, (long)rec.mOffset, SEEK_SET) == 0 && fread(hdr, 1, SSSTRATA_BLOB_HEADER_SIZE, f) == SSSTRATA_BLOB_HEADER_SIZE;
+    U8 hdr[SSTSTRATA_BLOB_HEADER_SIZE];
+    bool ok = fseek(f, (long)rec.mOffset, SEEK_SET) == 0 && fread(hdr, 1, SSTSTRATA_BLOB_HEADER_SIZE, f) == SSTSTRATA_BLOB_HEADER_SIZE;
     if (!ok)
     {
         LLFile::close(f);
@@ -576,7 +576,7 @@ bool SSStrataStore::readPayload(const SSStrataRecord& rec, S32 offset, U8* dst, 
         return false;
     }
 
-    if (!ssStrataVerifyBlobHeader(hdr, SSSTRATA_BLOB_HEADER_SIZE, rec.mUUID, rec.mSize))
+    if (!sstStrataVerifyBlobHeader(hdr, SSTSTRATA_BLOB_HEADER_SIZE, rec.mUUID, rec.mSize))
     {
         LLFile::close(f);
         ++mMetrics.mReadsFailedIdentity;
@@ -585,7 +585,7 @@ bool SSStrataStore::readPayload(const SSStrataRecord& rec, S32 offset, U8* dst, 
     }
 
     // The header read above left the stream positioned exactly at the payload when offset is 0, which is every whole-object read - a texture body, an asset. Seeking there again is not just a wasted syscall: it discards the stdio buffer the header read just filled, so a small object that was already resident in that buffer is fetched a second time. Only a positional read (offset > 0, which is a mesh LOD) genuinely needs the seek.
-    const U64 payload_at = rec.mOffset + (U64)SSSTRATA_BLOB_HEADER_SIZE + (U64)offset;
+    const U64 payload_at = rec.mOffset + (U64)SSTSTRATA_BLOB_HEADER_SIZE + (U64)offset;
     ok = (offset == 0 || fseek(f, (long)payload_at, SEEK_SET) == 0) && fread(dst, 1, want, f) == want;
     LLFile::close(f);
     if (!ok)
@@ -594,7 +594,7 @@ bool SSStrataStore::readPayload(const SSStrataRecord& rec, S32 offset, U8* dst, 
         return false;
     }
 
-    // A read that covers the object end to end can check the payload checksum as well as the identity. A positional read - which is what a mesh LOD fetch is - can only check the identity and the declared size, and that is the same compromise ssBC7VerifyBlobPrefix makes for a coarse discard serve.
+    // A read that covers the object end to end can check the payload checksum as well as the identity. A positional read - which is what a mesh LOD fetch is - can only check the identity and the declared size, and that is the same compromise sstBC7VerifyBlobPrefix makes for a coarse discard serve.
     if (offset == 0 && want == rec.mSize && ssserial::crc32Of(dst, want) != rec.mDataCRC)
     {
         ++mMetrics.mReadsFailedCRC;
@@ -608,7 +608,7 @@ bool SSStrataStore::readPayload(const SSStrataRecord& rec, S32 offset, U8* dst, 
     return true;
 }
 
-bool SSStrataStore::readWholePayload(const SSStrataRecord& rec, std::vector<U8>& out)
+bool SSTStrataStore::readWholePayload(const SSTStrataRecord& rec, std::vector<U8>& out)
 {
     out.resize(rec.mSize);
     S32 got = 0;
@@ -616,7 +616,7 @@ bool SSStrataStore::readWholePayload(const SSStrataRecord& rec, std::vector<U8>&
     return got == (S32)rec.mSize;
 }
 
-bool SSStrataStore::hasObject(const LLUUID& id)
+bool SSTStrataStore::hasObject(const LLUUID& id)
 {
     if (!mInitialized) return false;
 
@@ -625,12 +625,12 @@ bool SSStrataStore::hasObject(const LLUUID& id)
     if (it == mIndex.end()) return false;
 
     // A hit is the reference signal, and this is the only place in the tree that learns a packed object is still wanted. One store into a record under a lock the call already takes.
-    it->second.mLastUseDay  = ssStrataToday();
-    it->second.mTouchSecond = ssStrataNowSeconds();
+    it->second.mLastUseDay  = sstStrataToday();
+    it->second.mTouchSecond = sstStrataNowSeconds();
     return true;
 }
 
-bool SSStrataStore::objectSize(const LLUUID& id, S32& out_size)
+bool SSTStrataStore::objectSize(const LLUUID& id, S32& out_size)
 {
     out_size = 0;
     if (!mInitialized) return false;
@@ -639,24 +639,24 @@ bool SSStrataStore::objectSize(const LLUUID& id, S32& out_size)
     auto it = mIndex.find(id);
     if (it == mIndex.end()) return false;
 
-    it->second.mLastUseDay  = ssStrataToday();
-    it->second.mTouchSecond = ssStrataNowSeconds();
+    it->second.mLastUseDay  = sstStrataToday();
+    it->second.mTouchSecond = sstStrataNowSeconds();
     out_size = (S32)it->second.mSize;
     return true;
 }
 
-bool SSStrataStore::readObject(const LLUUID& id, S32 offset, U8* dst, S32 bytes, S32& out_read)
+bool SSTStrataStore::readObject(const LLUUID& id, S32 offset, U8* dst, S32 bytes, S32& out_read)
 {
     out_read = 0;
     if (!mInitialized) return false;
 
-    SSStrataRecord rec;
+    SSTStrataRecord rec;
     {
         std::lock_guard<std::mutex> lock(mMapMutex);
         auto it = mIndex.find(id);
         if (it == mIndex.end()) return false;
-        it->second.mLastUseDay  = ssStrataToday();
-        it->second.mTouchSecond = ssStrataNowSeconds();
+        it->second.mLastUseDay  = sstStrataToday();
+        it->second.mTouchSecond = sstStrataNowSeconds();
         rec = it->second;
     }
 
@@ -679,7 +679,7 @@ bool SSStrataStore::readObject(const LLUUID& id, S32 offset, U8* dst, S32 bytes,
 // Write gates
 // ---------------------------------------------------------------------------
 
-void SSStrataStore::typeBreakdown(std::vector<SSStrataTypeStat>& out) const
+void SSTStrataStore::typeBreakdown(std::vector<SSTStrataTypeStat>& out) const
 {
     out.clear();
 
@@ -700,23 +700,23 @@ void SSStrataStore::typeBreakdown(std::vector<SSStrataTypeStat>& out) const
     for (U32 t = 0; t < 256; ++t)
     {
         if (!counts[t]) continue;
-        SSStrataTypeStat st;
+        SSTStrataTypeStat st;
         st.mType  = (U8)t;
         st.mCount = counts[t];
         st.mBytes = bytes[t];
         out.push_back(st);
     }
 
-    std::sort(out.begin(), out.end(), [](const SSStrataTypeStat& a, const SSStrataTypeStat& b) { return a.mBytes > b.mBytes; });
+    std::sort(out.begin(), out.end(), [](const SSTStrataTypeStat& a, const SSTStrataTypeStat& b) { return a.mBytes > b.mBytes; });
 }
 
-ESSStrataUnpack SSStrataStore::noteUnpack(ESSStrataUnpack v)
+ESSStrataUnpack SSTStrataStore::noteUnpack(ESSStrataUnpack v)
 {
     ++mMetrics.mUnpackVerdicts[v];
     return v;
 }
 
-void SSStrataStore::noteAssetType(const LLUUID& id, LLAssetType::EType type)
+void SSTStrataStore::noteAssetType(const LLUUID& id, LLAssetType::EType type)
 {
     if (!mInitialized) return;
     // A single-type tenant already knows the answer, so remembering it once per uuid would be a map of one repeated constant. The packer reads mConfig.mDefaultAssetType instead.
@@ -724,22 +724,22 @@ void SSStrataStore::noteAssetType(const LLUUID& id, LLAssetType::EType type)
     if (type < 0 || type > 0xFE) return;
 
     std::lock_guard<std::mutex> lock(mMapMutex);
-    if (mPendingTypes.size() < SSSTRATA_UNSTABLE_CAP) mPendingTypes[id] = (U8)type;
+    if (mPendingTypes.size() < SSTSTRATA_UNSTABLE_CAP) mPendingTypes[id] = (U8)type;
 }
 
-ESSStrataUnpack SSStrataStore::prepareForWrite(const LLUUID& id, LLAssetType::EType type, const std::string& loose_path, bool restore_bytes)
+ESSStrataUnpack SSTStrataStore::prepareForWrite(const LLUUID& id, LLAssetType::EType type, const std::string& loose_path, bool restore_bytes)
 {
-    if (!mInitialized) return SSSTRATA_UNPACK_NOT_PACKED;   // not counted: with the tier off, "this object is not in a volume" is simply true rather than a refusal
+    if (!mInitialized) return SSTSTRATA_UNPACK_NOT_PACKED;   // not counted: with the tier off, "this object is not in a volume" is simply true rather than a refusal
 
     noteAssetType(id, type);
 
-    SSStrataRecord rec;
+    SSTStrataRecord rec;
     {
         std::lock_guard<std::mutex> lock(mMapMutex);
         // Revoking the packer's token comes FIRST and happens whether or not the object turns out to be packed, because the case that matters is exactly the one where it is not yet in the index: the packer has read the loose file and is about to publish it, and this is the only signal that will make it drop the record instead.
         mPacking.erase(id);
         auto it = mIndex.find(id);
-        if (it == mIndex.end()) return noteUnpack(SSSTRATA_UNPACK_NOT_PACKED);
+        if (it == mIndex.end()) return noteUnpack(SSTSTRATA_UNPACK_NOT_PACKED);
         rec = it->second;
     }
 
@@ -748,7 +748,7 @@ ESSStrataUnpack SSStrataStore::prepareForWrite(const LLUUID& id, LLAssetType::ET
     {
         std::lock_guard<std::mutex> lock(mMapMutex);
         if (mIndex.erase(id)) --mLiveRecords;
-        return noteUnpack(SSSTRATA_UNPACK_READ_ONLY_FORGOT);
+        return noteUnpack(SSTSTRATA_UNPACK_READ_ONLY_FORGOT);
     }
 
     std::vector<U8> payload;
@@ -756,7 +756,7 @@ ESSStrataUnpack SSStrataStore::prepareForWrite(const LLUUID& id, LLAssetType::ET
     {
         forget(id);
         LL_WARNS("Strata") << "Strata[" << mConfig.mTag << "] could not give " << id << " back to the loose tier; the object is dropped and will be re-fetched" << LL_ENDL;
-        return noteUnpack(SSSTRATA_UNPACK_READ_FAILED);
+        return noteUnpack(SSTSTRATA_UNPACK_READ_FAILED);
     }
 
     // REVOKE FIRST. Every crash window in this direction has to fail toward a cache miss, and the only ordering that guarantees that is one where the index stops claiming the object before anything else exists to disagree with it.
@@ -765,32 +765,32 @@ ESSStrataUnpack SSStrataStore::prepareForWrite(const LLUUID& id, LLAssetType::ET
         std::lock_guard<std::mutex> lock(mMapMutex);
         U8& strikes = mUnstable[id];
         if (strikes < 0xFF) ++strikes;
-        if (mUnstable.size() > SSSTRATA_UNSTABLE_CAP) mUnstable.clear();   // the settle time degrades to the base value rather than growing memory without limit
+        if (mUnstable.size() > SSTSTRATA_UNSTABLE_CAP) mUnstable.clear();   // the settle time degrades to the base value rather than growing memory without limit
     }
 
     ++mMetrics.mUnpacked;
     mMetrics.mUnpackedBytes += rec.mSize;
 
-    if (!restore_bytes) return noteUnpack(SSSTRATA_UNPACK_DROPPED);
+    if (!restore_bytes) return noteUnpack(SSTSTRATA_UNPACK_DROPPED);
 
     LLFILE* f = LLFile::fopen(loose_path, "wb");
     if (!f)
     {
         LL_WARNS("Strata") << "Strata[" << mConfig.mTag << "] could not recreate the loose file " << loose_path << " for " << id << " (errno " << errno << "); the object is dropped" << LL_ENDL;
-        return noteUnpack(SSSTRATA_UNPACK_WRITE_FAILED);
+        return noteUnpack(SSTSTRATA_UNPACK_WRITE_FAILED);
     }
     const bool ok = fwrite(payload.data(), 1, payload.size(), f) == payload.size();
     LLFile::close(f);
     if (!ok)
     {
         LL_WARNS("Strata") << "Strata[" << mConfig.mTag << "] wrote a short loose file for " << id << "; the object is dropped" << LL_ENDL;
-        return noteUnpack(SSSTRATA_UNPACK_WRITE_FAILED);
+        return noteUnpack(SSTSTRATA_UNPACK_WRITE_FAILED);
     }
 
-    return noteUnpack(SSSTRATA_UNPACK_DONE);
+    return noteUnpack(SSTSTRATA_UNPACK_DONE);
 }
 
-bool SSStrataStore::forget(const LLUUID& id)
+bool SSTStrataStore::forget(const LLUUID& id)
 {
     if (!mInitialized) return false;
 
@@ -809,12 +809,12 @@ bool SSStrataStore::forget(const LLUUID& id)
     ++mMetrics.mForgotten;
     if (mReadOnly) return true;
 
-    SSStrataRecord tomb;
+    SSTStrataRecord tomb;
     tomb.mUUID = id;
-    tomb.mFlags = SSSTRATA_FLAG_TOMBSTONE;
-    tomb.mLastUseDay = ssStrataToday();
+    tomb.mFlags = SSTSTRATA_FLAG_TOMBSTONE;
+    tomb.mLastUseDay = sstStrataToday();
 
-    std::vector<SSStrataRecord> one(1, tomb);
+    std::vector<SSTStrataRecord> one(1, tomb);
     std::lock_guard<std::mutex> lock(mStoreMutex);
     if (!appendIndexRecords(one))
     {
@@ -830,7 +830,7 @@ bool SSStrataStore::forget(const LLUUID& id)
 // Wipe
 // ---------------------------------------------------------------------------
 
-void SSStrataStore::purgeAll()
+void SSTStrataStore::purgeAll()
 {
     if (mStoreDir.empty()) return;
     if (mReadOnly)
@@ -857,7 +857,7 @@ void SSStrataStore::purgeAll()
             if (digits.empty() || digits.size() > 5) continue;
             if (digits.find_first_not_of("0123456789") != std::string::npos) continue;
             const U32 id = (U32)strtoul(digits.c_str(), NULL, 10);
-            if (id >= SSSTRATA_MAX_VOLUMES) continue;
+            if (id >= SSTSTRATA_MAX_VOLUMES) continue;
             if (llformat("strata_%03u.dat", id) != name) continue;
             to_kill.push_back(id);
         }
@@ -872,12 +872,12 @@ void SSStrataStore::purgeAll()
     {
         std::lock_guard<std::mutex> lock(mStoreMutex);
         LLFile::remove(indexPath(), ENOENT);
-        mVolFrontier.assign((size_t)SSSTRATA_MAX_VOLUMES, (U64)0);
+        mVolFrontier.assign((size_t)SSTSTRATA_MAX_VOLUMES, (U64)0);
         mFreeVolumes.clear();
         mCurrentVolume = 0;
         mVolumeHigh = 0;
-        mDyingVolume = SSSTRATA_MAX_VOLUMES;
-        mVolumeEnd = SSSTRATA_VOL_HEADER_SIZE;
+        mDyingVolume = SSTSTRATA_MAX_VOLUMES;
+        mVolumeEnd = SSTSTRATA_VOL_HEADER_SIZE;
         mAllocBytes = 0;
         mRecordCursor = 0;
         mLiveRecords = 0;
@@ -897,7 +897,7 @@ void SSStrataStore::purgeAll()
 // Reporting
 // ---------------------------------------------------------------------------
 
-std::string SSStrataStore::statusString() const
+std::string SSTStrataStore::statusString() const
 {
     std::ostringstream s;
     if (!mInitialized)
@@ -911,7 +911,7 @@ std::string SSStrataStore::statusString() const
     return s.str();
 }
 
-std::string SSStrataStore::metricsString() const
+std::string SSTStrataStore::metricsString() const
 {
     std::ostringstream s;
     s << "Strata[" << mConfig.mTag << "]: " << mLiveRecords.load() << " objects, " << volumeCount() << " volumes, "
@@ -941,22 +941,22 @@ std::string SSStrataStore::metricsString() const
       << " budget " << mMetrics.mSkipBudget.load();
 
     s << " | pack verdicts";
-    for (U32 i = 0; i < SSSTRATA_PACK_COUNT; ++i)
+    for (U32 i = 0; i < SSTSTRATA_PACK_COUNT; ++i)
     {
         const U32 n = mMetrics.mPackVerdicts[i].load();
-        if (n) s << " " << ssStrataPackVerdictName((ESSStrataPackVerdict)i) << "=" << n;
+        if (n) s << " " << sstStrataPackVerdictName((ESSStrataPackVerdict)i) << "=" << n;
     }
     s << " | reclaim verdicts";
-    for (U32 i = 0; i < SSSTRATA_RECLAIM_COUNT; ++i)
+    for (U32 i = 0; i < SSTSTRATA_RECLAIM_COUNT; ++i)
     {
         const U32 n = mMetrics.mReclaimVerdicts[i].load();
-        if (n) s << " " << ssStrataReclaimVerdictName((ESSStrataReclaimVerdict)i) << "=" << n;
+        if (n) s << " " << sstStrataReclaimVerdictName((ESSStrataReclaimVerdict)i) << "=" << n;
     }
     s << " | unpack verdicts";
-    for (U32 i = 0; i < SSSTRATA_UNPACK_COUNT; ++i)
+    for (U32 i = 0; i < SSTSTRATA_UNPACK_COUNT; ++i)
     {
         const U32 n = mMetrics.mUnpackVerdicts[i].load();
-        if (n) s << " " << ssStrataUnpackName((ESSStrataUnpack)i) << "=" << n;
+        if (n) s << " " << sstStrataUnpackName((ESSStrataUnpack)i) << "=" << n;
     }
     return s.str();
 }

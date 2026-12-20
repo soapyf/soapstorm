@@ -1681,7 +1681,7 @@ void LLViewerParcelMgr::processParcelProperties(LLMessageSystem *msg, void **use
     // Every field that is a property OF THE LAND is taken, not the handful the first consumer wanted: the object cache reads owner, group and auto-return, the weather work reads the DESCRIPTION for its own tags, and a reply costs the same message whichever fields are read out of it. The prim counts and access lists are still read past - those describe the viewer's own selection, not the land.
     if (sequence_id == SS_PARCELFACTS_SEQ_ID)
     {
-        SSParcelFacts shared;
+        SSTParcelFacts shared;
         msg->getS32Fast(_PREHASH_ParcelData, _PREHASH_LocalID, shared.mLocalID);
         msg->getUUIDFast(_PREHASH_ParcelData, _PREHASH_OwnerID, shared.mOwnerID);
         msg->getUUIDFast(_PREHASH_ParcelData, _PREHASH_GroupID, shared.mGroupID);
@@ -1694,7 +1694,7 @@ void LLViewerParcelMgr::processParcelProperties(LLMessageSystem *msg, void **use
         msg->getStringFast(_PREHASH_ParcelData, _PREHASH_Desc, shared.mDescription);
         msg->getVector3Fast(_PREHASH_ParcelData, _PREHASH_AABBMin, shared.mAABBMin);
         msg->getVector3Fast(_PREHASH_ParcelData, _PREHASH_AABBMax, shared.mAABBMax);
-        ssParcelFactsNoteReply(LLWorld::getInstance()->getRegion(msg->getSender()), shared);
+        sstParcelFactsNoteReply(LLWorld::getInstance()->getRegion(msg->getSender()), shared);
         return;
     }
     // </SS:Nexii>
