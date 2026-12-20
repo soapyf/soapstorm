@@ -251,7 +251,8 @@ void FSManipTranslateJoint::handleSelect()
     {
         gFloaterTools->setStatusText("move");
     }
-    LLManip::handleSelect();
+    // LLManip::handleSelect() is deliberately not called. Joints are not part of the viewer's selection, and taking
+    // it would apply HUD mouse maths to them while the selection is, or was last, a HUD attachment.
 }
 
 bool FSManipTranslateJoint::handleMouseDown(S32 x, S32 y, MASK mask)
@@ -661,6 +662,13 @@ void FSManipTranslateJoint::highlightManipulators(S32 x, S32 y)
     }
 }
 
+void FSManipTranslateJoint::onMouseCaptureLost()
+{
+    // capture can be taken away without a mouse-up, such as on a change of focus, which must still end the drag
+    if (auto* poser = LLFloaterReg::findTypedInstance<FSFloaterPoser>("fs_poser"))
+        poser->endPosedBoneDrag();
+}
+
 bool FSManipTranslateJoint::handleMouseUp(S32 x, S32 y, MASK mask)
 {
     // first, perform normal processing in case this was a quick-click
@@ -668,6 +676,9 @@ bool FSManipTranslateJoint::handleMouseUp(S32 x, S32 y, MASK mask)
 
     if (hasMouseCapture())
     {
+        if (auto* poser = LLFloaterReg::findTypedInstance<FSFloaterPoser>("fs_poser"))
+            poser->endPosedBoneDrag();
+
         // make sure arrow colors go back to normal
         mManipPart = LL_NO_PART;
         LLSelectMgr::getInstance()->enableSilhouette(true);

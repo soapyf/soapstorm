@@ -290,7 +290,7 @@
 	<integer>0</integer>
   </map>
 
-  <key>ScriptEditorTheme</key>
+  <key>SSTScriptEditorTheme</key>
   <map>
     <key>Comment</key>
     <string>Active color theme for the built-in script editor.</string>

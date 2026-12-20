@@ -289,7 +289,7 @@ LLSD LLPanelPreferenceGameControl::getSettingsAsLLSD()
         LLGameControl::setDeviceConfig(device.getGUID(), device.saveOptionsToString(true));
     }
     LLSD result = LLSD::emptyMap();
-    result["GameControl"] = LLGameControl::getGameControlSettings();
+    result["GameControl"] = LLGameControl::compactGameControlSettings(LLGameControl::getGameControlSettings());
     return result;
 }
 

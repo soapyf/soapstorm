@@ -969,6 +969,15 @@ LLVOAvatar::~LLVOAvatar()
 
     mDead = true;
 
+    if (mGroupFetchPending)
+    {
+        if (LLAvatarPropertiesProcessor::instanceExists())
+        {
+            LLAvatarPropertiesProcessor::getInstance()->removeObserver(getID(), this);
+        }
+        mGroupFetchPending = false;
+    }
+
     mAnimationSources.clear();
     LLLoadedCallbackEntry::cleanUpCallbackList(&mCallbackTextureList) ;
 

@@ -10,6 +10,8 @@
 > **Looking for official Firestorm?**  
 > This is a personal fork for experimenting and prototyping custom features, not an official Firestorm release. Download official builds from the [Firestorm Website](https://www.firestormviewer.org/choose-your-platform/).
 
+> [!NOTE]
+> **Windows Antivirus / VirusTotal Note:** Soapstorm uses [Velopack](https://velopack.io) for differential updates. Some AV scanners (notably Bitdefender-based engines) may flag Velopack's unsigned Rust `ExecutionStub.exe` as a generic false positive—this is a known upstream Velopack issue ([velopack/velopack#1059](https://github.com/velopack/velopack/issues/1059)), while the viewer executable itself is clean.
 ---
 
 ## Features & Attributions
@@ -55,3 +57,17 @@ See the platform build guides in [`doc/`](doc/): [Windows](doc/building_windows.
 
 - **Upstream:** Derived from [Firestorm Viewer](https://github.com/FirestormViewer/phoenix-firestorm) and Linden Lab's [Second Life Viewer](https://github.com/secondlife/viewer). All upstream contributor commits are preserved in the git history.
 - **License:** [GNU Lesser General Public License (LGPL)](doc/LGPL-license.txt) · Guided by Linden Lab's [TPV Policy](https://secondlife.com/corporate/third-party-viewers) & [Code of Conduct](https://github.com/secondlife/viewer?tab=coc-ov-file).
+
+---
+
+## Code Signing Policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+### Team Roles
+- **Committers and Reviewers:** [soapyf](https://github.com/soapyf)
+- **Approvers:** [soapyf](https://github.com/soapyf)
+
+### Privacy Policy
+Soapstorm does not collect, track, or transmit personal data to third-party servers beyond the standard network connections required to interact with Second Life, OpenSim, and GitHub-hosted update checks (via Velopack). All source code is publicly auditable in this repository.
+

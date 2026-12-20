@@ -227,10 +227,10 @@ private:
     LLKeywords* mPendingApplyKeywords;
 };
 
-class LLScriptThemeMgr
+class SSTScriptThemeMgr
 {
 public:
-    static LLScriptThemeMgr& instance();
+    static SSTScriptThemeMgr& instance();
 
     void ensureLoaded();
     std::vector<std::string> getThemeNames();
@@ -241,7 +241,7 @@ public:
     bool deleteCustomTheme(const std::string& name);
 
 private:
-    LLScriptThemeMgr() = default;
+    SSTScriptThemeMgr() = default;
     using ColorMap = std::map<std::string, LLColor4>;
 
     void registerBuiltInThemes();

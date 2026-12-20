@@ -1098,7 +1098,7 @@ void LLTaskLSLBridge::openItem()
         floater_key["taskid"] = mPanel->getTaskUUID();
         floater_key["itemid"] = mUUID;
 
-        LLLiveLSLEditor* preview = dynamic_cast<LLLiveLSLEditor*>(LLMultiScriptEditor::openScript("preview_scriptedit", floater_key, TAKE_FOCUS_YES));
+        LLLiveLSLEditor* preview = dynamic_cast<LLLiveLSLEditor*>(SSTMultiScriptEditor::openScript("preview_scriptedit", floater_key, TAKE_FOCUS_YES));
         if (preview)
         {
             LLSelectNode *node = LLSelectMgr::getInstance()->getSelection()->getFirstRootNode(NULL, true);

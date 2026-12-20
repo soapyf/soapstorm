@@ -352,13 +352,20 @@ void LLDrawPoolAlpha::renderAlphaHighlight()
         for (LLCullResult::sg_iterator i = begin; i != end; ++i)
         {
             LLSpatialGroup* group = *i;
-            if (group->getSpatialPartition()->mRenderByGroup &&
-                !group->isDead())
+            if (!group || group->isDead() || !group->getSpatialPartition())
+            {
+                continue;
+            }
+            if (group->getSpatialPartition()->mRenderByGroup)
             {
                 LLSpatialGroup::drawmap_elem_t& draw_info = group->mDrawMap[LLRenderPass::PASS_ALPHA+pass]; // <-- hacky + pass to use PASS_ALPHA_RIGGED on second pass
 
                 for (LLSpatialGroup::drawmap_elem_t::iterator k = draw_info.begin(); k != draw_info.end(); ++k)
                 {
+                    if (!*k)
+                    {
+                        continue;
+                    }
                     LLDrawInfo& params = **k;
 
                     bool rigged = (params.mAvatar != nullptr);
@@ -631,8 +638,12 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged)
         llassert(group);
         llassert(group->getSpatialPartition());
 
-        if (group->getSpatialPartition()->mRenderByGroup &&
-            !group->isDead())
+        if (!group || group->isDead() || !group->getSpatialPartition())
+        {
+            continue;
+        }
+
+        if (group->getSpatialPartition()->mRenderByGroup)
         {
 
             LLSpatialBridge* bridge = group->getSpatialPartition()->asBridge();
@@ -685,6 +696,10 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged)
 
             for (LLSpatialGroup::drawmap_elem_t::iterator k = draw_info.begin(); k != draw_info.end(); ++k)
             {
+                if (!*k)
+                {
+                    continue;
+                }
                 LLDrawInfo& params = **k;
                 if ((bool)params.mAvatar != rigged)
                 {
