@@ -61,10 +61,6 @@ See the platform build guides in [`doc/`](doc/): [Windows](doc/building_windows.
 
 ---
 
-## Code Signing Policy
-
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
 ### Team Roles
 - **Committers and Reviewers:** [soapyf](https://github.com/soapyf)
 - **Approvers:** [soapyf](https://github.com/soapyf)
