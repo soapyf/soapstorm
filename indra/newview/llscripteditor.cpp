@@ -2868,7 +2868,8 @@ bool LLScriptEditor::handleKeyHere(KEY key, MASK mask)
             replaceBoxSelection(LLWString(), false, true);
             return true;
         }
-        if (key == KEY_LEFT || key == KEY_RIGHT || key == KEY_UP || key == KEY_DOWN || key == KEY_HOME || key == KEY_END)
+        if (key == KEY_LEFT || key == KEY_RIGHT || key == KEY_UP || key == KEY_DOWN || key == KEY_HOME || key == KEY_END ||
+            key == KEY_RETURN)
         {
             clearBoxSelection();
         }
@@ -3748,6 +3749,12 @@ void LLScriptEditor::deselect()
 {
     clearBoxSelection();
     LLTextEditor::deselect();
+}
+
+void LLScriptEditor::selectAll()
+{
+    clearBoxSelection();
+    LLTextEditor::selectAll();
 }
 
 void LLScriptEditor::clearBoxSelection()
