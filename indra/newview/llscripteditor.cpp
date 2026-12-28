@@ -3501,8 +3501,9 @@ void LLScriptEditor::paste()
     const LLWString& text = getWText();
     const S32 text_len = (S32)text.size();
     const S32 block_start = llclamp(mLineInfoList[min_line].mDocIndexStart, 0, text_len);
-    S32 block_end = llclamp(mLineInfoList[max_line].mDocIndexEnd, block_start, text_len);
-    while (block_end > block_start && text[block_end - 1] == L'\n')
+    const S32 max_line_start = llclamp(mLineInfoList[max_line].mDocIndexStart, block_start, text_len);
+    S32 block_end = llclamp(mLineInfoList[max_line].mDocIndexEnd, max_line_start, text_len);
+    if (block_end > max_line_start && text[block_end - 1] == L'\n')
     {
         --block_end;
     }
@@ -3553,6 +3554,10 @@ void LLScriptEditor::paste()
 
     mSelectionStart = block_start;
     mSelectionEnd = block_end;
+    if (block_start == block_end)
+    {
+        setCursorPos(block_start);
+    }
     LLTextEditor::insertText(new_block);
 
     mBoxStartLine = min_line;
@@ -3771,8 +3776,9 @@ void LLScriptEditor::replaceBoxSelection(const LLWString& insert_str, bool is_ba
     const LLWString& text = getWText();
     const S32 text_len = (S32)text.size();
     const S32 block_start = llclamp(mLineInfoList[min_line].mDocIndexStart, 0, text_len);
-    S32 block_end = llclamp(mLineInfoList[max_line].mDocIndexEnd, block_start, text_len);
-    while (block_end > block_start && text[block_end - 1] == L'\n')
+    const S32 max_line_start = llclamp(mLineInfoList[max_line].mDocIndexStart, block_start, text_len);
+    S32 block_end = llclamp(mLineInfoList[max_line].mDocIndexEnd, max_line_start, text_len);
+    if (block_end > max_line_start && text[block_end - 1] == L'\n')
     {
         --block_end;
     }
@@ -3888,6 +3894,10 @@ void LLScriptEditor::replaceBoxSelection(const LLWString& insert_str, bool is_ba
 
     mSelectionStart = block_start;
     mSelectionEnd = block_end;
+    if (block_start == block_end)
+    {
+        setCursorPos(block_start);
+    }
     LLTextEditor::insertText(new_block);
 
     mBoxStartLine = min_line;
