@@ -2439,53 +2439,97 @@ void LLScriptEditor::drawIndentGuides()
     S32 active_guide_col = -1;
     const S32 cursor_pos = llclamp(mCursorPos, 0, text_len);
     {
-        S32 depth = 0;
+        // Scan from the top so braces inside strings and comments don't count (SLua's // is floor division)
+        std::vector<S32> open_braces;
+        size_t open_depth = 0;
         S32 open_pos = -1;
-        for (S32 p = cursor_pos - 1; p >= 0; --p)
+        S32 close_pos = -1;
+        bool reached_cursor = false;
+        bool in_line_comment = false;
+        bool in_block_comment = false;
+        bool in_string = false;
+        for (S32 p = 0; p < text_len; ++p)
         {
-            const llwchar ch = text[p];
-            if (ch == L'}')
+            if (!reached_cursor && p >= cursor_pos)
             {
-                ++depth;
+                reached_cursor = true;
+                if (open_braces.empty())
+                {
+                    break;
+                }
+                open_pos = open_braces.back();
+                open_depth = open_braces.size();
+            }
+
+            const llwchar ch = text[p];
+            if (ch == L'\n')
+            {
+                in_line_comment = false;
+                continue;
+            }
+            if (in_line_comment)
+            {
+                continue;
+            }
+            if (in_block_comment)
+            {
+                if (ch == L'*' && p + 1 < text_len && text[p + 1] == L'/')
+                {
+                    in_block_comment = false;
+                    ++p;
+                }
+                continue;
+            }
+            if (in_string)
+            {
+                if (ch == L'\\')
+                {
+                    ++p;
+                }
+                else if (ch == L'"')
+                {
+                    in_string = false;
+                }
+                continue;
+            }
+
+            if (ch == L'"')
+            {
+                in_string = true;
+            }
+            else if (!mLuauLanguage && ch == L'/' && p + 1 < text_len && text[p + 1] == L'/')
+            {
+                in_line_comment = true;
+                ++p;
+            }
+            else if (!mLuauLanguage && ch == L'/' && p + 1 < text_len && text[p + 1] == L'*')
+            {
+                in_block_comment = true;
+                ++p;
             }
             else if (ch == L'{')
             {
-                if (depth == 0)
+                open_braces.push_back(p);
+            }
+            else if (ch == L'}')
+            {
+                if (open_pos >= 0 && open_braces.size() == open_depth)
                 {
-                    open_pos = p;
+                    close_pos = p;
                     break;
                 }
-                --depth;
+                if (!open_braces.empty())
+                {
+                    open_braces.pop_back();
+                }
             }
         }
-        if (open_pos >= 0)
+        if (open_pos >= 0 && close_pos > open_pos)
         {
-            depth = 0;
-            S32 close_pos = -1;
-            for (S32 p = cursor_pos; p < text_len; ++p)
-            {
-                const llwchar ch = text[p];
-                if (ch == L'{')
-                {
-                    ++depth;
-                }
-                else if (ch == L'}')
-                {
-                    if (depth == 0)
-                    {
-                        close_pos = p;
-                        break;
-                    }
-                    --depth;
-                }
-            }
-            if (close_pos > open_pos)
-            {
-                active_open_line = getLineNumFromDocIndex(open_pos);
-                active_close_line = getLineNumFromDocIndex(close_pos);
-                bool open_blank = false;
-                active_guide_col = (compute_line_indent(active_open_line, open_blank) / INDENT_WIDTH) * INDENT_WIDTH;
-            }
+            active_open_line = getLineNumFromDocIndex(open_pos);
+            active_close_line = getLineNumFromDocIndex(close_pos);
+            bool open_blank = false;
+            active_guide_col = (compute_line_indent(active_open_line, open_blank) / INDENT_WIDTH) * INDENT_WIDTH;
         }
     }
 
