@@ -2871,6 +2871,22 @@ bool LLScriptEditor::handleKeyHere(KEY key, MASK mask)
         if (key == KEY_LEFT || key == KEY_RIGHT || key == KEY_UP || key == KEY_DOWN || key == KEY_HOME || key == KEY_END ||
             key == KEY_RETURN)
         {
+            if (key == KEY_RETURN && !mLineInfoList.empty())
+            {
+                // The new line starts at the last caret shown, not at the hidden cursor
+                const S32 last = llclamp(llmax(mBoxStartLine, mBoxEndLine), 0, (S32)mLineInfoList.size() - 1);
+                const S32 offset = last - llmax(0, llmin(mBoxStartLine, mBoxEndLine));
+                const S32 col = offset >= 0 && offset < (S32)mBoxPerLineCols.size() ? mBoxPerLineCols[offset]
+                                                                                   : llmax(0, llmin(mBoxStartCol, mBoxEndCol));
+                const S32 text_len = (S32)getWText().size();
+                const S32 start = llclamp(mLineInfoList[last].mDocIndexStart, 0, text_len);
+                S32 end = llclamp(mLineInfoList[last].mDocIndexEnd, start, text_len);
+                if (end > start && getWText()[end - 1] == L'\n')
+                {
+                    --end;
+                }
+                setCursorPos(llmin(start + col, end));
+            }
             clearBoxSelection();
         }
     }
@@ -3653,10 +3669,20 @@ void LLScriptEditor::paste()
             const S32 last_offset = caret_count - 1;
             from = to = llmin(last_offset < (S32)mBoxPerLineCols.size() ? mBoxPerLineCols[last_offset] : min_col, last_len);
         }
+        S32 at = max_line_start + from;
+        if (to > from)
+        {
+            // A box with a width is emptied on every line first, as typing over it does. The last
+            // caret moves back by what the lines above it lost (the line layout is not current
+            // again before the paste, so this is counted from the text's length).
+            replaceBoxSelection(LLWString(), false, false);
+            const S32 lost = text_len - (S32)getWText().size();
+            at -= llmax(0, lost - (to - from));
+        }
         clearBoxSelection();
-        setCursorPos(max_line_start + from);
-        mSelectionStart = max_line_start + from;
-        mSelectionEnd = max_line_start + to;
+        setCursorPos(at);
+        mSelectionStart = at;
+        mSelectionEnd = at;
         LLTextEditor::paste();
         return;
     }
