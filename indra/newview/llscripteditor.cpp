@@ -2556,6 +2556,11 @@ void LLScriptEditor::drawIndentGuides()
     gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
     LLLocalClipRect clip(clip_rect);
 
+    // A blank line takes the lesser indent of the nearest non-blank lines around it, however far away;
+    // both are kept while drawing so each run of blank lines is only searched once
+    S32 prev_indent = -1;
+    S32 next_line = -1;
+    S32 next_indent = 0;
     for (S32 i = 0; i < num_lines; ++i)
     {
         const line_info& line = mLineInfoList[i];
@@ -2574,29 +2579,41 @@ void LLScriptEditor::drawIndentGuides()
         S32 indent_cols = compute_line_indent(i, is_blank);
         if (is_blank)
         {
-            S32 prev_indent = 0;
-            for (S32 p = i - 1; p >= 0 && p >= i - 40; --p)
+            if (prev_indent < 0)
             {
-                bool b = false;
-                S32 ind = compute_line_indent(p, b);
-                if (!b)
+                prev_indent = 0;
+                for (S32 p = i - 1; p >= 0; --p)
                 {
-                    prev_indent = ind;
-                    break;
+                    bool b = false;
+                    S32 ind = compute_line_indent(p, b);
+                    if (!b)
+                    {
+                        prev_indent = ind;
+                        break;
+                    }
                 }
             }
-            S32 next_indent = 0;
-            for (S32 n = i + 1; n < num_lines && n <= i + 40; ++n)
+            if (next_line <= i)
             {
-                bool b = false;
-                S32 ind = compute_line_indent(n, b);
-                if (!b)
+                next_line = num_lines;
+                next_indent = 0;
+                for (S32 n = i + 1; n < num_lines; ++n)
                 {
-                    next_indent = ind;
-                    break;
+                    bool b = false;
+                    S32 ind = compute_line_indent(n, b);
+                    if (!b)
+                    {
+                        next_line = n;
+                        next_indent = ind;
+                        break;
+                    }
                 }
             }
             indent_cols = llmin(prev_indent, next_indent);
+        }
+        else
+        {
+            prev_indent = indent_cols;
         }
 
         const bool in_active_scope = (active_open_line >= 0 && i > active_open_line && i < active_close_line);
