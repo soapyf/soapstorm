@@ -2549,8 +2549,9 @@ void LLScriptEditor::drawIndentGuides()
         return;
     }
 
-    const LLColor4 base_guide_color(1.f, 1.f, 1.f, 0.10f * alpha);
-    const LLColor4 active_guide_color(1.f, 1.f, 1.f, 0.26f * alpha);
+    // Faint text colour, so the guides show on light themes as well as dark ones
+    const LLColor4 base_guide_color = mFgColor.get() % (0.10f * alpha);
+    const LLColor4 active_guide_color = mFgColor.get() % (0.26f * alpha);
 
     LLGLSUIDefault gls_ui;
     gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
