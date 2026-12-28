@@ -1498,7 +1498,9 @@ void LLScriptEditor::drawParameterHint()
                                         prev_non_ws == L'[' || prev_non_ws == L'+' || prev_non_ws == L'-' ||
                                         prev_non_ws == L'*' || prev_non_ws == L'/' || prev_non_ws == L'!' ||
                                         prev_non_ws == L'<' || prev_non_ws == L':' || prev_non_ws == L'?');
-            if (starts_vector)
+            // The second '<' of a "<<" shift is not a vector, but "< <1, 2, 3>" is
+            const bool is_shift = (text[p - 1] == L'<');
+            if (starts_vector && !is_shift)
             {
                 ++angle_depth;
             }
