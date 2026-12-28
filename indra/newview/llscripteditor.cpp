@@ -3613,17 +3613,24 @@ void LLScriptEditor::paste()
         p_pos = nl + 1;
     }
 
-    if (paste_lines.size() <= 1)
-    {
-        replaceBoxSelection(paste_lines.empty() ? LLWString() : paste_lines[0], false, false);
-        return;
-    }
-
     const S32 max_idx = (S32)mLineInfoList.size() - 1;
     const S32 min_line = llclamp(llmin(mBoxStartLine, mBoxEndLine), 0, max_idx);
     const S32 max_line = llclamp(llmax(mBoxStartLine, mBoxEndLine), 0, max_idx);
     const S32 min_col = llmax(0, llmin(mBoxStartCol, mBoxEndCol));
     const S32 max_col = llmax(0, llmax(mBoxStartCol, mBoxEndCol));
+    const S32 caret_count = max_line - min_line + 1;
+
+    // A newline at the very end ends the last line rather than adding one more line than there are carets
+    if ((S32)paste_lines.size() > caret_count && paste_lines.back().empty())
+    {
+        paste_lines.pop_back();
+    }
+
+    if (paste_lines.size() <= 1)
+    {
+        replaceBoxSelection(paste_lines.empty() ? LLWString() : paste_lines[0], false, false);
+        return;
+    }
 
     const LLWString& text = getWText();
     const S32 text_len = (S32)text.size();
@@ -3633,6 +3640,25 @@ void LLScriptEditor::paste()
     if (block_end > max_line_start && text[block_end - 1] == L'\n')
     {
         --block_end;
+    }
+
+    if ((S32)paste_lines.size() > caret_count)
+    {
+        // More lines than carets: paste the text once, at the last caret, instead of dropping lines
+        const S32 last_len = block_end - max_line_start;
+        S32 from = llmin(min_col, last_len);
+        S32 to = llmin(max_col, last_len);
+        if (!mBoxPerLineCols.empty())
+        {
+            const S32 last_offset = caret_count - 1;
+            from = to = llmin(last_offset < (S32)mBoxPerLineCols.size() ? mBoxPerLineCols[last_offset] : min_col, last_len);
+        }
+        clearBoxSelection();
+        setCursorPos(max_line_start + from);
+        mSelectionStart = max_line_start + from;
+        mSelectionEnd = max_line_start + to;
+        LLTextEditor::paste();
+        return;
     }
 
     const LLWString block = text.substr(block_start, block_end - block_start);
