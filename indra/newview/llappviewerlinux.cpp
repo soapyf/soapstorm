@@ -221,7 +221,7 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char **argv)
     // This needs to be set as early as possible
     SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING, LLVersionInfo::getInstance()->getChannel().c_str());
     SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_VERSION_STRING, LLVersionInfo::getInstance()->getVersion().c_str());
-    SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_IDENTIFIER_STRING, "org.firestormviewer.firestorm");
+    SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_IDENTIFIER_STRING, "org.soapstorm.soapstorm");
     SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_CREATOR_STRING, "The Phoenix Firestorm Project, Inc.");
     SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_COPYRIGHT_STRING, "Copyright (c) 2025, The Phoenix Firestorm Project, Inc.");
     SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_URL_STRING, "https://www.firestormviewer.org/");
@@ -415,7 +415,7 @@ void LLAppViewerLinux::bugsplatAddStaticAttributes(const LLSD& info)
             {"product", LLVersionInfo::instance().getChannel()},
             {"version", LLVersionInfo::instance().getVersion()},
             {"channel", LLVersionInfo::instance().getChannel()},
-            {"description", "Firestorm closed unexpectedly."},
+            {"description", "Soapstorm closed unexpectedly."},
             {"system", system},
             {"name", gCrashSettings.getBOOL("CrashSubmitName") && gAgentAvatarp
                          ? gAgentAvatarp->getFullname() : std::string()},

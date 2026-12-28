@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=Firestorm
-Exec=firestorm
+Name=Soapstorm
+Exec=soapstorm
 Comment=Client for virtual worlds
 Icon=soapstorm_icon
 Categories=Development;

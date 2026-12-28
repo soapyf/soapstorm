@@ -29,9 +29,9 @@ function install_desktop_entry()
     # Keep ordinary paths byte-compatible with launchers from previous releases.
     # For special characters, Path sets the working directory. An absolute Exec
     # runs the executable wrapper there without interpreting the path as arguments.
-    local exec_path="$installation_prefix/firestorm"
+    local exec_path="$installation_prefix/soapstorm"
     if [[ "$exec_path" == *[!a-zA-Z0-9/._-]* ]]; then
-        exec_path="/usr/bin/env ./firestorm"
+        exec_path="/usr/bin/env ./soapstorm"
     fi
     # Original template fields, now passed as printf arguments below.
     # Path=${installation_prefix}\n\
@@ -49,7 +49,7 @@ Terminal=false\n\
 Type=Application\n\
 Categories=Game;Simulation;\n\
 StartupNotify=true\n\
-StartupWMClass="org.firestormviewer.firestorm"\n\
+StartupWMClass="org.soapstorm.soapstorm"\n\
 X-Desktop-File-Install-Version=3.0"
     # </FS:Beq>
 

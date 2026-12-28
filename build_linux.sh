@@ -349,9 +349,8 @@ create_rpm() {
     # The tarball always has a single top-level versioned directory; strip it
     tar -xJf "$tarball" -C "$install_dir" --strip-components=1
 
-    # The viewer package uses 'firestorm' as the wrapper script name.
-    # Create a 'soapstorm' symlink so our launcher path /opt/soapstorm/soapstorm works.
-    if [[ -f "$install_dir/firestorm" && ! -e "$install_dir/soapstorm" ]]; then
+    # Ensure 'soapstorm' launcher exists; if an older package used 'firestorm', symlink it.
+    if [[ ! -e "$install_dir/soapstorm" && -f "$install_dir/firestorm" ]]; then
         ln -s firestorm "$install_dir/soapstorm"
     fi
 
@@ -474,7 +473,7 @@ PYEOF
     popd > /dev/null
 
     # Verify the executable was built
-    EXE_PATH="$BUILD_DIR/newview/firestorm-bin"
+    EXE_PATH="$BUILD_DIR/newview/soapstorm-bin"
     if [[ ! -f "$EXE_PATH" ]]; then
         echo "Warning: Expected executable not found at $EXE_PATH"
         echo "Check $BUILD_DIR/newview/ for the actual output"
