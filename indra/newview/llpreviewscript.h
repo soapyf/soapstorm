@@ -37,8 +37,10 @@
 #include "llsyntaxid.h"
 #include "llscripteditor.h"
 #include <boost/signals2.hpp>
+#include <memory> // <SS:LiveCheck/>
 
 class LLLiveLSLFile;
+class SSTScriptLiveCheck; // <SS:LiveCheck/>
 class LLMessageSystem;
 class LLScriptEditor;
 class LLButton;
@@ -282,6 +284,8 @@ private:
     // NaCl End
 
     LLScriptEdContainer* mContainer; // parent view
+
+    std::unique_ptr<SSTScriptLiveCheck> mLiveCheck; // <SS:LiveCheck/> the editor's own check (sstscriptlivecheck.h)
 
  public:
     boost::signals2::connection mSyntaxIDConnection;

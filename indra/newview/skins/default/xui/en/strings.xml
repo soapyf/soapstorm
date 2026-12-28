@@ -1308,6 +1308,14 @@ If you continue to receive this message, please contact Second Life support for 
 			
   <!-- script editor -->
 	<string name="CursorPos">Line [LINE], Column [COLUMN]</string>
+	<!-- <SS:LiveCheck> the script editor's own check -->
+	<string name="SSTLiveCheckHeading">Live check (the simulator's compiler has the last word):</string>
+	<string name="SSTLiveCheckClean">Live check: nothing found (the simulator's compiler has the last word).</string>
+	<string name="SSTLiveCheckMore">... and [COUNT] more</string>
+	<string name="SSTLiveCheckOff">Live check is off (Script Editor Preferences).</string>
+	<string name="SSTLiveCheckLua">Live check: LSL scripts only.</string>
+	<string name="SSTLiveCheckOpenSim">Live check: not on OpenSim grids.</string>
+	<!-- </SS:LiveCheck> -->
 
 	<!-- panel dir browser -->
 	<string name="PanelDirCountFound">[COUNT] found</string>

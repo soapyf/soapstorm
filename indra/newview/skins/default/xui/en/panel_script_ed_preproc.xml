@@ -345,7 +345,7 @@
     <tab_container
      follows="all"
      halign="left"
-     height="378"
+     height="326"
      left="0"
 	 top_pad="2"
      name="Tabset"
@@ -358,7 +358,7 @@
 	 bevel_style="none"
 	 border_style="line"
 	 follows="left|top|right|bottom"
-	 height="377"
+	 height="325"
 	 layout="topleft"
 	 left="0"
 	 top="0"
@@ -372,7 +372,7 @@
 		 length="1"
 		 follows="left|top|right|bottom"
 		 font="Scripting"
-		 height="376"
+		 height="324"
 		 ignore_tab="false"
 		 layout="topleft"
 		 max_length="262144"
@@ -395,7 +395,7 @@
 	 bevel_style="none"
 	 border_style="line"
 	 follows="left|top|right|bottom"
-	 height="377"
+	 height="325"
 	 layout="topleft"
 	 left="0"
 	 name="Preprocessed"
@@ -408,7 +408,7 @@
 		 length="1"
 		 follows="left|top|right|bottom"
 		 font="Scripting"
-		 height="376"
+		 height="324"
 		 ignore_tab="false"
 		 layout="topleft"
 		 max_length="262144"
@@ -436,6 +436,16 @@
     layout="topleft"
     name="lsl errors"
      width="487" />
+  <!-- <SS:LiveCheck> the editor's own check, listed apart from the simulator's errors -->
+  <scroll_list
+    top_pad="4"
+    left="0"
+    follows="left|right|bottom"
+    height="48"
+    layout="topleft"
+    name="lsl live check"
+     width="487" />
+  <!-- </SS:LiveCheck> -->
   <combo_box
     follows="left|bottom"
     height="23"

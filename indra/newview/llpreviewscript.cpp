@@ -87,6 +87,7 @@
 #include <regex>
 #include "llloadingindicator.h" // <FS:Kadah> Compile indicator
 #include "lliconctrl.h" // <FS:Kadah> Compile indicator
+#include "sstscriptlivecheck.h" // <SS:LiveCheck/>
 // [RLVa:KB] - Checked: 2011-05-22 (RLVa-1.3.1a)
 #include "rlvhandler.h"
 #include "rlvlocks.h"
@@ -665,6 +666,9 @@ bool LLScriptEdCore::postBuild()
     // </FS:Ansariel>
 
     childSetCommitCallback("lsl errors", &LLScriptEdCore::onErrorList, this);
+    // <SS:LiveCheck> the editor's own check, listed apart from the simulator's errors
+    mLiveCheck = std::make_unique<SSTScriptLiveCheck>(mEditor, findChild<LLScrollListCtrl>("lsl live check"), mPreprocTab, mPostEditor != nullptr);
+    // </SS:LiveCheck>
 // <FS:CR> Advanced Script Editor
     //mSaveBtn = getChild<LLButton>("Save_btn");
     //mSaveBtn->setCommitCallback(boost::bind(&LLScriptEdCore::doSave, this, false));
@@ -1293,6 +1297,13 @@ void LLScriptEdCore::draw()
     }
 
     updateDynamicHelp();
+
+    // <SS:LiveCheck> before the editor draws, so a check that came back shows this frame
+    if (mLiveCheck)
+    {
+        mLiveCheck->update(mHasScriptData);
+    }
+    // </SS:LiveCheck>
 
     LLPanel::draw();
 }

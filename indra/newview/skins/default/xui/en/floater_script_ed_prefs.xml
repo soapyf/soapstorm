@@ -2,7 +2,7 @@
 <floater
  legacy_header_height="18"
  can_resize="false"
- height="718"
+ height="754"
  layout="topleft"
  name="floater_script_colors"
  help_topic="lsl_editor_preferences"
@@ -667,6 +667,30 @@ default
 		top_pad="6"
 		width="200"
 		label="Enable recompile button (useful for #include scripts)" />
+	<!-- <SS:LiveCheck> -->
+	<check_box
+		control_name="SSTScriptLiveCheck"
+		follows="left|top"
+		layout="topleft"
+		height="12"
+		name="live_check_checkbox"
+		top_pad="6"
+		width="200"
+		label="Check LSL scripts while typing"
+		tool_tip="The editor's own check underlines errors and warnings as you type and lists them under the compile errors. The simulator's compiler has the last word." />
+	<check_box
+		control_name="SSTScriptLiveCheckWarnings"
+		enabled_control="SSTScriptLiveCheck"
+		follows="left|top"
+		layout="topleft"
+		height="12"
+		left_delta="16"
+		name="live_check_warnings_checkbox"
+		top_pad="6"
+		width="200"
+		label="Show warnings too"
+		tool_tip="Unused names, unreachable code, an assignment in a condition, and the like." />
+	<!-- </SS:LiveCheck> -->
         
 	<text
 		follows="left|top"

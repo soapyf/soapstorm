@@ -212,6 +212,8 @@ set(viewer_SOURCE_FILES
     ssfloatergamecontroloverlay.cpp
     ssgamecontroldiagram.cpp
     ssgamecontrolui.cpp
+    sstlsllivecheck.cpp
+    sstscriptlivecheck.cpp
     gmdxfloaterinputoverlay.cpp
     fspanelradar.cpp
     fsparticipantlist.cpp
@@ -1144,6 +1146,8 @@ set(viewer_HEADER_FILES
     ssfloatergamecontroloverlay.h
     ssgamecontroldiagram.h
     ssgamecontrolui.h
+    sstlsllivecheck.h
+    sstscriptlivecheck.h
     gmdxfloaterinputoverlay.h
     fspanelradar.h
     fsparticipantlist.h
