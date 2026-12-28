@@ -1643,7 +1643,10 @@ void LLScriptEditor::drawParameterHint()
                 {"PRIM_SCRIPTED_SIT_ONLY",      {"integer boolean"}, {}},
                 {"PRIM_SIT_TARGET",             {"integer active", "vector offset", "rotation rot"}, {}},
                 {"PRIM_PROJECTOR",              {"string texture", "float fov", "float focus", "float ambiance"}, {}},
-                {"PRIM_REFLECTION_PROBE",       {"integer enabled", "float ambiance", "integer level"}, {}},
+                {"PRIM_REFLECTION_PROBE",       {"integer enabled", "float ambiance", "float clip_distance", "integer flags"}, {}},
+                {"PRIM_CLICK_ACTION",           {"integer click_action"}, {}},
+                {"PRIM_COLLISION_SOUND",        {"string sound", "float volume"}, {}},
+                {"PRIM_SIT_FLAGS",              {"integer flags"}, {}},
                 {"PRIM_HEALTH",                 {"float health"}, {}},
                 {"PRIM_DAMAGE",                 {"float damage", "integer type"}, {}},
                 {"PRIM_TYPE",                   {"integer type", "..."}, {}}
