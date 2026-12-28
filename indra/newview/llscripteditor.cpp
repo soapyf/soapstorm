@@ -1438,8 +1438,36 @@ void LLScriptEditor::drawParameterHint()
         return;
     }
 
+    // Steps p over an LSL comment that starts at p, staying before limit; false if none starts there
+    auto skip_comment = [&](S32& p, S32 limit) -> bool
+    {
+        if (mLuauLanguage || text[p] != L'/' || p + 1 >= limit)
+        {
+            return false;
+        }
+        if (text[p + 1] == L'/')
+        {
+            while (p + 1 < limit && text[p + 1] != L'\n')
+            {
+                ++p;
+            }
+            return true;
+        }
+        if (text[p + 1] == L'*')
+        {
+            p += 2;
+            while (p + 1 < limit && !(text[p] == L'*' && text[p + 1] == L'/'))
+            {
+                ++p;
+            }
+            ++p;
+            return true;
+        }
+        return false;
+    };
+
     // Scan forward from '(' to cursor to accurately count top-level commas,
-    // ignoring commas inside strings, (...), [...], and vector/rotation <...> literals.
+    // ignoring commas inside strings, comments, (...), [...], and vector/rotation <...> literals.
     active_param = 0;
     paren_depth = 0;
     S32 bracket_depth = 0;
@@ -1466,6 +1494,10 @@ void LLScriptEditor::drawParameterHint()
         if (ch == L'"')
         {
             in_string = true;
+            continue;
+        }
+        if (skip_comment(p, cursor))
+        {
             continue;
         }
         if (ch == L'(')
@@ -1643,6 +1675,7 @@ void LLScriptEditor::drawParameterHint()
                     continue;
                 }
                 if (ch == L'"') { ins = true; cur_elem.push_back('"'); continue; }
+                if (skip_comment(p, cursor)) continue;
                 if (ch == L'(') ++pd;
                 else if (ch == L')' && pd > 0) --pd;
                 else if (ch == L'[') ++bd;
