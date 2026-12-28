@@ -559,7 +559,7 @@ bool LLCrashLogger::sendCrashLog(std::string dump_dir)
 
     // std::string dump_path = gDirUtilp->getExpandedFilename(LL_PATH_LOGS,
     //                                                        "SecondLifeCrashReport");
-    std::string dump_path = gDirUtilp->getExpandedFilename(LL_PATH_LOGS, "FirestormCrashReport");
+    std::string dump_path = gDirUtilp->getExpandedFilename(LL_PATH_LOGS, "SoapstormCrashReport");
     std::string report_file = dump_path + ".log";
 
     LL_DEBUGS("CRASHREPORT") << "sending " << report_file << LL_ENDL;

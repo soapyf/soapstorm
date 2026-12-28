@@ -1316,9 +1316,9 @@ bool LLAppViewerWin32::init()
         checkTemp(); // Always do and log this, no matter if using Bugsplat or not
 
         // Save those early so we don't have to deal with the dynamic memory during in process crash handling.
-        FS::LogfileIn = ll_convert_string_to_wide(gDirUtilp->getExpandedFilename(LL_PATH_LOGS, "Firestorm.log"));
-        FS::LogfileOut = ll_convert_string_to_wide(gDirUtilp->getExpandedFilename(LL_PATH_DUMP, "Firestorm.log"));
-        FS::DumpFile = ll_convert_string_to_wide(gDirUtilp->getExpandedFilename(LL_PATH_DUMP, "Firestorm.dmp"));
+        FS::LogfileIn = ll_convert_string_to_wide(gDirUtilp->getExpandedFilename(LL_PATH_LOGS, "Soapstorm.log"));
+        FS::LogfileOut = ll_convert_string_to_wide(gDirUtilp->getExpandedFilename(LL_PATH_DUMP, "Soapstorm.log"));
+        FS::DumpFile = ll_convert_string_to_wide(gDirUtilp->getExpandedFilename(LL_PATH_DUMP, "Soapstorm.dmp"));
 
         S32 nCrashSubmitBehavior = gCrashSettings.getS32("CrashSubmitBehavior");
         // Don't ever send? bail out!
