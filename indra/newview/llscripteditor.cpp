@@ -1649,7 +1649,21 @@ void LLScriptEditor::drawParameterHint()
                 {"PRIM_SIT_FLAGS",              {"integer flags"}, {}},
                 {"PRIM_HEALTH",                 {"float health"}, {}},
                 {"PRIM_DAMAGE",                 {"float damage", "integer type"}, {}},
-                {"PRIM_TYPE",                   {"integer type", "..."}, {}}
+                {"PRIM_TYPE",                   {"integer type"}, {}}
+            };
+
+            // PRIM_TYPE's value is a shape, followed by that shape's own parameters
+            static const std::vector<const char*> sBoxParams = {"integer hole_shape", "vector cut", "float hollow", "vector twist", "vector top_size", "vector top_shear"};
+            static const std::vector<const char*> sTorusParams = {"integer hole_shape", "vector cut", "float hollow", "vector twist", "vector hole_size", "vector top_shear", "vector advanced_cut", "vector taper", "float revolutions", "float radius_offset", "float skew"};
+            static const std::vector<std::pair<const char*, std::vector<const char*>>> sPrimTypeShapes = {
+                {"PRIM_TYPE_BOX",      sBoxParams},
+                {"PRIM_TYPE_CYLINDER", sBoxParams},
+                {"PRIM_TYPE_PRISM",    sBoxParams},
+                {"PRIM_TYPE_SPHERE",   {"integer hole_shape", "vector cut", "float hollow", "vector twist", "vector dimple"}},
+                {"PRIM_TYPE_TORUS",    sTorusParams},
+                {"PRIM_TYPE_TUBE",     sTorusParams},
+                {"PRIM_TYPE_RING",     sTorusParams},
+                {"PRIM_TYPE_SCULPT",   {"string map", "integer type"}}
             };
 
             auto find_rule = [&](const std::string& token) -> const PrimRuleDef*
@@ -1703,6 +1717,7 @@ void LLScriptEditor::drawParameterHint()
             elems.push_back(cur_elem);
 
             const PrimRuleDef* active_rule = nullptr;
+            std::vector<const char*> active_params;
             S32 rule_arg_idx = 0;
             S32 remaining = 0;
             for (size_t e = 0; e + 1 < elems.size(); ++e)
@@ -1712,8 +1727,19 @@ void LLScriptEditor::drawParameterHint()
                     active_rule = find_rule(elems[e]);
                     if (active_rule)
                     {
-                        const auto& plist = is_set_prim ? active_rule->set_params : active_rule->get_params;
-                        remaining = (S32)plist.size();
+                        active_params = is_set_prim ? active_rule->set_params : active_rule->get_params;
+                        if (is_set_prim && e + 1 < elems.size() && std::string(active_rule->name) == "PRIM_TYPE")
+                        {
+                            for (const auto& shape : sPrimTypeShapes)
+                            {
+                                if (elems[e + 1] == shape.first)
+                                {
+                                    active_params.insert(active_params.end(), shape.second.begin(), shape.second.end());
+                                    break;
+                                }
+                            }
+                        }
+                        remaining = (S32)active_params.size();
                         rule_arg_idx = 0;
                         if (remaining == 0)
                         {
@@ -1734,7 +1760,7 @@ void LLScriptEditor::drawParameterHint()
 
             if (active_rule)
             {
-                const auto& plist = is_set_prim ? active_rule->set_params : active_rule->get_params;
+                const auto& plist = active_params;
                 if (rule_arg_idx < (S32)plist.size())
                 {
                     std::string rule_sig = std::string(active_rule->name) + "(";
