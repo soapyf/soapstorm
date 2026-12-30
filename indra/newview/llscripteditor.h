@@ -159,6 +159,17 @@ private:
         std::string first_rule_arg;
     };
 
+    struct UserSymbol
+    {
+        LLWString name;
+        LLWString type_name;
+        LLWString tooltip;
+        S32       decl_pos = 0;
+        S32       scope_start = 0;
+        S32       scope_end = S32_MAX;
+        bool      is_function = false;
+    };
+
     void    drawLineNumbers();
     void    drawCurrentLineHighlight();
     void    drawBracketAndOccurrenceHighlights();
@@ -176,6 +187,7 @@ private:
                                    const std::string& fn_utf8,
                                    ListRuleContext& out_ctx) const;
     void    updateFoldRegions();
+    void    updateUserSymbols();
     void    rebuildHiddenLines();
     bool    toggleFoldAtLine(S32 doc_line_num);
     bool    unfoldContainingPos(S32 doc_pos);
@@ -189,6 +201,10 @@ private:
                                      const LLWString& text,
                                      const LLKeywords::segment_ops_t& ops,
                                      LLStyleConstSP base_style);
+    void    applyUserSymbolColorization(segment_vec_t& seg_list,
+                                        const LLWString& text,
+                                        const LLKeywords::segment_ops_t& ops,
+                                        LLStyleConstSP base_style);
     LLRect  getMinimapRect() const;
     void    scrollMinimapToY(S32 y);
     bool    getLineAndColFromLocalPos(S32 x, S32 y, S32& out_line, S32& out_col) const;
@@ -239,6 +255,10 @@ private:
     S32         mBracketCachePos;
     S32         mBracketCacheTextGen;
     S32         mBracketMatchPos;
+    std::vector<UserSymbol> mUserSymbols;
+    std::map<LLWString, bool> mUserSymbolIsFunc;
+    S32         mUserSymbolsTextGeneration;
+    bool        mUserSymbolsLuau;
     S32         mHoveredFoldLine;
     S32         mAutoClosePos;
     std::vector<CompileError> mCompileErrors;

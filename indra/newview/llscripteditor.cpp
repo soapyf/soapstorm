@@ -255,6 +255,8 @@ LLScriptEditor::LLScriptEditor(const Params& p)
     mBracketCachePos(-1),
     mBracketCacheTextGen(-1),
     mBracketMatchPos(-1),
+    mUserSymbolsTextGeneration(-1),
+    mUserSymbolsLuau(false),
     mHoveredFoldLine(-1),
     mAutoClosePos(-1),
     mHasErrorTooltip(false),
@@ -647,6 +649,7 @@ void LLScriptEditor::processPendingSyntaxApply()
         if (done)
         {
             applyBracketColorization(mPendingApplySegments, mPendingApplyText, mPendingApplyOps, mPendingApplyStyle);
+            applyUserSymbolColorization(mPendingApplySegments, mPendingApplyText, mPendingApplyOps, mPendingApplyStyle);
             mSyntaxApplyState = SyntaxApplyState::Inserting;
         }
         return;
@@ -828,6 +831,549 @@ void LLScriptEditor::applyBracketColorization(segment_vec_t& seg_list,
             new_segments.push_back(new LLNormalTextSegment(b_style, b_pos, b_pos + 1, *this));
             cur = b_pos + 1;
             ++b_idx;
+        }
+        if (cur < seg_end)
+        {
+            new_segments.push_back(new LLNormalTextSegment(seg_style, cur, seg_end, *this));
+        }
+    }
+
+    seg_list.swap(new_segments);
+}
+
+void LLScriptEditor::updateUserSymbols()
+{
+    const S32 text_gen = getTextGeneration();
+    if (text_gen == mUserSymbolsTextGeneration && mLuauLanguage == mUserSymbolsLuau)
+    {
+        return;
+    }
+    mUserSymbolsTextGeneration = text_gen;
+    mUserSymbolsLuau = mLuauLanguage;
+
+    updateFoldRegions();
+
+    mUserSymbols.clear();
+    mUserSymbolIsFunc.clear();
+
+    const LLWString& text = getWText();
+    const S32 len = (S32)text.size();
+    if (len == 0)
+    {
+        return;
+    }
+
+    auto is_ident_start = [](llwchar ch) -> bool
+    {
+        return (ch >= L'a' && ch <= L'z') || (ch >= L'A' && ch <= L'Z') || ch == L'_';
+    };
+    auto is_ident_char = [](llwchar ch) -> bool
+    {
+        return (ch >= L'a' && ch <= L'z') || (ch >= L'A' && ch <= L'Z') ||
+               (ch >= L'0' && ch <= L'9') || ch == L'_';
+    };
+    auto is_lsl_type = [](const LLWString& w) -> bool
+    {
+        static const LLWString sInt = utf8str_to_wstring("integer");
+        static const LLWString sFlt = utf8str_to_wstring("float");
+        static const LLWString sStr = utf8str_to_wstring("string");
+        static const LLWString sKey = utf8str_to_wstring("key");
+        static const LLWString sVec = utf8str_to_wstring("vector");
+        static const LLWString sRot = utf8str_to_wstring("rotation");
+        static const LLWString sLst = utf8str_to_wstring("list");
+        return w == sInt || w == sFlt || w == sStr ||
+               w == sKey || w == sVec || w == sRot || w == sLst;
+    };
+    static const LLWString sSpace = utf8str_to_wstring(" ");
+    static const LLWString sParamSuffix = utf8str_to_wstring(" (parameter)");
+    static const LLWString sParens = utf8str_to_wstring("()");
+    static const LLWString sVoidPrefix = utf8str_to_wstring("void ");
+    static const LLWString sVoidType = utf8str_to_wstring("void");
+    static const LLWString sKwIf = utf8str_to_wstring("if");
+    static const LLWString sKwWhile = utf8str_to_wstring("while");
+    static const LLWString sKwFor = utf8str_to_wstring("for");
+    static const LLWString sKwFunction = utf8str_to_wstring("function");
+    static const LLWString sKwLocal = utf8str_to_wstring("local");
+    static const LLWString sFnPrefix = utf8str_to_wstring("function ");
+    static const LLWString sLocalPrefix = utf8str_to_wstring("local ");
+    auto find_close_brace = [&](S32 open_pos) -> S32
+    {
+        auto it = std::lower_bound(mBracePairs.begin(), mBracePairs.end(), open_pos, [](const BracePair& p, S32 pos) {
+            return p.open_pos < pos;
+        });
+        if (it != mBracePairs.end() && it->open_pos == open_pos)
+        {
+            return it->close_pos;
+        }
+        return S32_MAX;
+    };
+
+    auto skip_ws_and_comments = [&](S32 p) -> S32
+    {
+        while (p < len)
+        {
+            const llwchar ch = text[p];
+            if (ch == L' ' || ch == L'\t' || ch == L'\n' || ch == L'\r')
+            {
+                ++p;
+                continue;
+            }
+            if (!mLuauLanguage && ch == L'/' && p + 1 < len)
+            {
+                if (text[p + 1] == L'/')
+                {
+                    p += 2;
+                    while (p < len && text[p] != L'\n') ++p;
+                    continue;
+                }
+                if (text[p + 1] == L'*')
+                {
+                    p += 2;
+                    while (p + 1 < len && !(text[p] == L'*' && text[p + 1] == L'/')) ++p;
+                    p = llmin(len, p + 2);
+                    continue;
+                }
+            }
+            break;
+        }
+        return p;
+    };
+
+    struct ScopeFrame
+    {
+        S32 open_pos;
+        S32 close_pos;
+    };
+    std::vector<ScopeFrame> scopes;
+
+    // Pending parameters parsed from a function/event header `(...)` before its `{`
+    struct PendingParam
+    {
+        LLWString name;
+        LLWString type_name;
+        S32 decl_pos;
+    };
+    std::vector<PendingParam> pending_params;
+    S32 pending_params_paren_end = -1;
+
+    bool in_line_comment = false;
+    bool in_block_comment = false;
+    bool in_string = false;
+    llwchar string_delim = L'"';
+
+    LLWString prev_word;
+    S32 prev_word_pos = -1;
+    bool prev_was_type = false;
+
+    for (S32 i = 0; i < len; ++i)
+    {
+        const llwchar ch = text[i];
+        if (ch == L'\n')
+        {
+            in_line_comment = false;
+            continue;
+        }
+        if (in_line_comment) continue;
+        if (in_block_comment)
+        {
+            if (ch == L'*' && i + 1 < len && text[i + 1] == L'/')
+            {
+                in_block_comment = false;
+                ++i;
+            }
+            continue;
+        }
+        if (in_string)
+        {
+            if (ch == L'\\') ++i;
+            else if (ch == string_delim) in_string = false;
+            continue;
+        }
+
+        if (ch == L'"' || (mLuauLanguage && ch == L'\''))
+        {
+            in_string = true;
+            string_delim = ch;
+            prev_was_type = false;
+            continue;
+        }
+        if (!mLuauLanguage && ch == L'/' && i + 1 < len)
+        {
+            if (text[i + 1] == L'/') { in_line_comment = true; ++i; continue; }
+            if (text[i + 1] == L'*') { in_block_comment = true; ++i; continue; }
+        }
+        if (mLuauLanguage && ch == L'-' && i + 1 < len && text[i + 1] == L'-')
+        {
+            in_line_comment = true;
+            ++i;
+            continue;
+        }
+
+        if (ch == L'{')
+        {
+            const S32 close_pos = find_close_brace(i);
+            scopes.push_back({i, close_pos});
+            if (!pending_params.empty() && pending_params_paren_end >= 0)
+            {
+                for (const PendingParam& pp : pending_params)
+                {
+                    UserSymbol sym;
+                    sym.name = pp.name;
+                    sym.type_name = pp.type_name;
+                    sym.tooltip = pp.type_name + sSpace + pp.name + sParamSuffix;
+                    sym.decl_pos = pp.decl_pos;
+                    sym.scope_start = i;
+                    sym.scope_end = close_pos;
+                    sym.is_function = false;
+                    mUserSymbols.push_back(std::move(sym));
+                    mUserSymbolIsFunc.emplace(pp.name, false);
+                }
+            }
+            pending_params.clear();
+            pending_params_paren_end = -1;
+            prev_was_type = false;
+            continue;
+        }
+        if (ch == L'}')
+        {
+            if (!scopes.empty()) scopes.pop_back();
+            prev_was_type = false;
+            continue;
+        }
+
+        if (!is_ident_start(ch))
+        {
+            if (ch != L' ' && ch != L'\t' && ch != L'\r')
+            {
+                prev_was_type = false;
+                if (ch != L'{' && pending_params_paren_end >= 0 && i > pending_params_paren_end)
+                {
+                    pending_params.clear();
+                    pending_params_paren_end = -1;
+                }
+            }
+            continue;
+        }
+
+        const S32 word_start = i;
+        while (i + 1 < len && is_ident_char(text[i + 1])) ++i;
+        const LLWString word = text.substr(word_start, i - word_start + 1);
+
+        if (!mLuauLanguage)
+        {
+            if (prev_was_type)
+            {
+                const S32 after = skip_ws_and_comments(i + 1);
+                if (after < len && text[after] == L'(' && scopes.empty())
+                {
+                    // User-defined LSL function with return type: `type funcName(...)`
+                    S32 p = after + 1;
+                    S32 depth = 1;
+                    while (p < len && depth > 0)
+                    {
+                        if (text[p] == L'(') ++depth;
+                        else if (text[p] == L')') --depth;
+                        ++p;
+                    }
+                    const S32 paren_end = p - 1;
+                    const S32 sig_len = llmin(80, paren_end - after + 1);
+                    LLWString sig_args = (sig_len > 0) ? text.substr(after, sig_len) : sParens;
+                    UserSymbol sym;
+                    sym.name = word;
+                    sym.type_name = prev_word;
+                    sym.tooltip = prev_word + sSpace + word + sig_args;
+                    sym.decl_pos = word_start;
+                    sym.scope_start = 0;
+                    sym.scope_end = S32_MAX;
+                    sym.is_function = true;
+                    mUserSymbols.push_back(std::move(sym));
+                    mUserSymbolIsFunc[word] = true;
+                }
+                else
+                {
+                    // Variable declaration: `type varName [= ...];`
+                    LLWString tip = prev_word + sSpace + word;
+                    if (after < len && text[after] == L'=')
+                    {
+                        S32 init_end = after + 1;
+                        while (init_end < len && text[init_end] != L';' && text[init_end] != L'\n' && (init_end - after) < 48)
+                        {
+                            ++init_end;
+                        }
+                        LLWString init_str = text.substr(after, init_end - after);
+                        LLWStringUtil::trim(init_str);
+                        if (!init_str.empty())
+                        {
+                            tip += sSpace + init_str;
+                        }
+                    }
+                    UserSymbol sym;
+                    sym.name = word;
+                    sym.type_name = prev_word;
+                    sym.tooltip = std::move(tip);
+                    sym.decl_pos = word_start;
+                    sym.scope_start = scopes.empty() ? 0 : scopes.back().open_pos;
+                    sym.scope_end = scopes.empty() ? S32_MAX : scopes.back().close_pos;
+                    sym.is_function = false;
+                    mUserSymbols.push_back(std::move(sym));
+                    mUserSymbolIsFunc.emplace(word, false);
+                }
+                prev_was_type = false;
+            }
+            else
+            {
+                const S32 after = skip_ws_and_comments(i + 1);
+                if (after < len && text[after] == L'(' && scopes.size() <= 1 &&
+                    word != sKwIf && word != sKwWhile && word != sKwFor)
+                {
+                    // Possible void user function (at scope 0) or event handler (at scope 0/1):
+                    // parse parameters in `(...)` if `{` follows `)`.
+                    pending_params.clear();
+                    pending_params_paren_end = -1;
+                    S32 p = after + 1;
+                    S32 pd = 1;
+                    LLWString ptype;
+                    bool have_ptype = false;
+                    while (p < len && pd > 0)
+                    {
+                        const llwchar pch = text[p];
+                        if (pch == L'(') { ++pd; ++p; continue; }
+                        if (pch == L')') { --pd; if (pd == 0) break; ++p; continue; }
+                        if (pd == 1 && is_ident_start(pch))
+                        {
+                            const S32 ps = p;
+                            while (p + 1 < len && is_ident_char(text[p + 1])) ++p;
+                            const LLWString pw = text.substr(ps, p - ps + 1);
+                            if (is_lsl_type(pw))
+                            {
+                                ptype = pw;
+                                have_ptype = true;
+                            }
+                            else if (have_ptype)
+                            {
+                                pending_params.push_back({pw, ptype, ps});
+                                have_ptype = false;
+                            }
+                        }
+                        else if (pch == L',')
+                        {
+                            have_ptype = false;
+                        }
+                        ++p;
+                    }
+                    if (pd == 0)
+                    {
+                        const S32 after_paren = skip_ws_and_comments(p + 1);
+                        if (after_paren < len && text[after_paren] == L'{')
+                        {
+                            pending_params_paren_end = p;
+                            if (scopes.empty())
+                            {
+                                const S32 sig_len = llmin(80, p - after + 1);
+                                LLWString sig_args = (sig_len > 0) ? text.substr(after, sig_len) : sParens;
+                                UserSymbol sym;
+                                sym.name = word;
+                                sym.type_name = sVoidType;
+                                sym.tooltip = sVoidPrefix + word + sig_args;
+                                sym.decl_pos = word_start;
+                                sym.scope_start = 0;
+                                sym.scope_end = S32_MAX;
+                                sym.is_function = true;
+                                mUserSymbols.push_back(std::move(sym));
+                                mUserSymbolIsFunc[word] = true;
+                            }
+                        }
+                        else
+                        {
+                            pending_params.clear();
+                        }
+                    }
+                }
+                prev_was_type = is_lsl_type(word);
+                if (prev_was_type)
+                {
+                    prev_word = word;
+                    prev_word_pos = word_start;
+                }
+            }
+        }
+        else
+        {
+            // SLua: `local <ident>` / `local function <ident>` / `function <ident>`
+            if (prev_word == sKwFunction)
+            {
+                UserSymbol sym;
+                sym.name = word;
+                sym.type_name = sKwFunction;
+                sym.tooltip = sFnPrefix + word + sParens;
+                sym.decl_pos = word_start;
+                sym.scope_start = scopes.empty() ? 0 : scopes.back().open_pos;
+                sym.scope_end = scopes.empty() ? S32_MAX : scopes.back().close_pos;
+                sym.is_function = true;
+                mUserSymbols.push_back(std::move(sym));
+                mUserSymbolIsFunc[word] = true;
+                prev_word.clear();
+            }
+            else if (prev_word == sKwLocal && word != sKwFunction)
+            {
+                UserSymbol sym;
+                sym.name = word;
+                sym.type_name = sKwLocal;
+                sym.tooltip = sLocalPrefix + word;
+                sym.decl_pos = word_start;
+                sym.scope_start = scopes.empty() ? 0 : scopes.back().open_pos;
+                sym.scope_end = scopes.empty() ? S32_MAX : scopes.back().close_pos;
+                sym.is_function = false;
+                mUserSymbols.push_back(std::move(sym));
+                mUserSymbolIsFunc.emplace(word, false);
+                prev_word.clear();
+            }
+            else
+            {
+                prev_word = word;
+                prev_word_pos = word_start;
+            }
+        }
+    }
+    (void)prev_word_pos;
+}
+
+void LLScriptEditor::applyUserSymbolColorization(segment_vec_t& seg_list,
+                                                 const LLWString& text,
+                                                 const LLKeywords::segment_ops_t& ops,
+                                                 LLStyleConstSP base_style)
+{
+    if (text.empty() || seg_list.empty())
+    {
+        return;
+    }
+
+    updateUserSymbols();
+    if (mUserSymbolIsFunc.empty())
+    {
+        return;
+    }
+
+    struct SymColorEntry
+    {
+        S32 start;
+        S32 end;
+        bool is_func;
+    };
+
+    auto is_ident_start = [](llwchar ch) -> bool
+    {
+        return (ch >= L'a' && ch <= L'z') || (ch >= L'A' && ch <= L'Z') || ch == L'_';
+    };
+    auto is_ident_char = [](llwchar ch) -> bool
+    {
+        return (ch >= L'a' && ch <= L'z') || (ch >= L'A' && ch <= L'Z') ||
+               (ch >= L'0' && ch <= L'9') || ch == L'_';
+    };
+
+    std::vector<SymColorEntry> entries;
+    size_t op_idx = 0;
+    const size_t op_count = ops.size();
+    const S32 text_len = (S32)text.size();
+
+    for (S32 i = 0; i < text_len; ++i)
+    {
+        while (op_idx < op_count && (ops[op_idx].type != LLKeywords::SegmentOp::OP_TOKEN || ops[op_idx].end <= i))
+        {
+            ++op_idx;
+        }
+        if (op_idx < op_count &&
+            ops[op_idx].type == LLKeywords::SegmentOp::OP_TOKEN &&
+            ops[op_idx].token &&
+            i >= ops[op_idx].start && i < ops[op_idx].end)
+        {
+            i = llmin(text_len, ops[op_idx].end) - 1;
+            continue;
+        }
+
+        if (!is_ident_start(text[i]))
+        {
+            continue;
+        }
+
+        const S32 start = i;
+        while (i + 1 < text_len && is_ident_char(text[i + 1]))
+        {
+            ++i;
+        }
+        const S32 end = i + 1;
+        const LLWString ident = text.substr(start, end - start);
+        auto it = mUserSymbolIsFunc.find(ident);
+        if (it != mUserSymbolIsFunc.end())
+        {
+            entries.push_back({start, end, it->second});
+        }
+    }
+
+    if (entries.empty())
+    {
+        return;
+    }
+
+    const LLColor4& fg = mFgColor.get();
+    const F32 fg_luma = 0.299f * fg.mV[VRED] + 0.587f * fg.mV[VGREEN] + 0.114f * fg.mV[VBLUE];
+    const bool dark_theme = (fg_luma >= 0.5f);
+    const LLColor4 var_color = dark_theme ? LLColor4(0.612f, 0.863f, 0.996f, 1.0f)   // #9CDCFE
+                                          : LLColor4(0.000f, 0.063f, 0.502f, 1.0f);  // #001080
+    const LLColor4 fn_color  = dark_theme ? LLColor4(0.863f, 0.863f, 0.667f, 1.0f)   // #DCDCAA
+                                          : LLColor4(0.475f, 0.369f, 0.149f, 1.0f);  // #795E26
+
+    const LLFontGL* font = base_style.notNull() ? base_style->getFont() : getFont();
+    LLStyleConstSP var_style = new LLStyle(LLStyle::Params().font(font).color(var_color));
+    LLStyleConstSP fn_style  = new LLStyle(LLStyle::Params().font(font).color(fn_color));
+
+    segment_vec_t new_segments;
+    new_segments.reserve(seg_list.size() + entries.size() * 2);
+
+    size_t e_idx = 0;
+    const size_t e_count = entries.size();
+    for (const LLTextSegmentPtr& seg : seg_list)
+    {
+        const S32 seg_start = seg->getStart();
+        const S32 seg_end = seg->getEnd();
+        while (e_idx < e_count && entries[e_idx].end <= seg_start)
+        {
+            ++e_idx;
+        }
+        if (e_idx >= e_count || entries[e_idx].start >= seg_end)
+        {
+            new_segments.push_back(seg);
+            continue;
+        }
+
+        LLStyleConstSP seg_style = seg->getStyle();
+        if (seg_style.isNull())
+        {
+            seg_style = base_style;
+        }
+
+        S32 cur = seg_start;
+        while (e_idx < e_count && entries[e_idx].start < seg_end)
+        {
+            const S32 es = llmax(cur, entries[e_idx].start);
+            const S32 ee = llmin(seg_end, entries[e_idx].end);
+            if (es > cur)
+            {
+                new_segments.push_back(new LLNormalTextSegment(seg_style, cur, es, *this));
+            }
+            if (ee > es)
+            {
+                new_segments.push_back(new LLNormalTextSegment(entries[e_idx].is_func ? fn_style : var_style, es, ee, *this));
+            }
+            cur = ee;
+            if (entries[e_idx].end <= seg_end)
+            {
+                ++e_idx;
+            }
+            else
+            {
+                break;
+            }
         }
         if (cur < seg_end)
         {
@@ -1295,12 +1841,15 @@ void LLScriptEditor::updateAutocomplete()
     LLWStringUtil::toLower(prefix_lower);
 
     // Check if cursor is inside [...] of a rule-list LSL function so valid constants for
-    // the active rule/parameter slot can be boosted to the top of the autocomplete list.
+    // the active rule/parameter slot can be boosted to the top of the autocomplete list,
+    // and also determine the expected parameter type for any enclosing function call.
     ListRuleContext rule_ctx;
+    LLWString expected_param_type;
     {
         S32 pd = 0, bd = 0;
         S32 open_paren = -1;
         S32 active_bracket = -1;
+        S32 param_idx = 0;
         bool ins = false;
         const S32 min_scan = llmax(0, word_start - 512);
         for (S32 p = word_start - 1; p >= min_scan; --p)
@@ -1332,8 +1881,12 @@ void LLScriptEditor::updateAutocomplete()
                 }
                 --pd;
             }
+            else if (ch == L',' && pd == 0 && bd == 0)
+            {
+                ++param_idx;
+            }
         }
-        if (open_paren > 0 && active_bracket > open_paren)
+        if (open_paren > 0)
         {
             S32 ne = open_paren;
             while (ne > 0 && (text[ne - 1] == L' ' || text[ne - 1] == L'\t')) --ne;
@@ -1341,7 +1894,48 @@ void LLScriptEditor::updateAutocomplete()
             while (ns > 0 && LLWStringUtil::isPartOfWord(text[ns - 1])) --ns;
             if (ne > ns)
             {
-                resolveListRuleContext(word_start, active_bracket, wstring_to_utf8str(text.substr(ns, ne - ns)), rule_ctx);
+                const LLWString fn_w = text.substr(ns, ne - ns);
+                if (active_bracket > open_paren)
+                {
+                    resolveListRuleContext(word_start, active_bracket, wstring_to_utf8str(fn_w), rule_ctx);
+                }
+                if (rule_ctx.family == ListRuleFamily::None)
+                {
+                    for (LLKeywords::keyword_iterator_t it = keywordsBegin(); it != keywordsEnd(); ++it)
+                    {
+                        const LLKeywordToken* tok = it->second;
+                        if (tok &&
+                            (tok->getType() == LLKeywordToken::TT_FUNCTION || tok->getType() == LLKeywordToken::TT_EVENT) &&
+                            tok->getToken() == fn_w)
+                        {
+                            LLWString sig = tok->getToolTip();
+                            const size_t lp = sig.find(L'(');
+                            const size_t rp = (lp != LLWString::npos) ? sig.find(L')', lp + 1) : LLWString::npos;
+                            if (lp != LLWString::npos && rp != LLWString::npos && rp > lp + 1)
+                            {
+                                LLWString params_str = sig.substr(lp + 1, rp - lp - 1);
+                                S32 cur_idx = 0;
+                                size_t pos = 0;
+                                while (cur_idx < param_idx && pos < params_str.size())
+                                {
+                                    const size_t comma = params_str.find(L',', pos);
+                                    if (comma == LLWString::npos) { pos = params_str.size(); break; }
+                                    pos = comma + 1;
+                                    ++cur_idx;
+                                }
+                                if (cur_idx == param_idx && pos < params_str.size())
+                                {
+                                    const size_t comma = params_str.find(L',', pos);
+                                    LLWString pslice = params_str.substr(pos, (comma == LLWString::npos) ? LLWString::npos : (comma - pos));
+                                    LLWStringUtil::trim(pslice);
+                                    const size_t sp = pslice.find(L' ');
+                                    expected_param_type = (sp != LLWString::npos) ? pslice.substr(0, sp) : pslice;
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
             }
         }
     }
@@ -1538,6 +2132,59 @@ void LLScriptEditor::updateAutocomplete()
             first_line = first_line.substr(0, nl);
         }
         mAutocompleteItems.push_back({ label, first_line, tok->getColor().get(), t, exact_prefix, context_boost });
+    }
+
+    // Include user-defined variables & functions visible at word_start
+    updateUserSymbols();
+    if (!mUserSymbols.empty())
+    {
+        const LLColor4& fg = mFgColor.get();
+        const F32 fg_luma = 0.299f * fg.mV[VRED] + 0.587f * fg.mV[VGREEN] + 0.114f * fg.mV[VBLUE];
+        const bool dark_theme = (fg_luma >= 0.5f);
+        const LLColor4 var_color = dark_theme ? LLColor4(0.612f, 0.863f, 0.996f, 1.0f)
+                                              : LLColor4(0.000f, 0.063f, 0.502f, 1.0f);
+        const LLColor4 fn_color  = dark_theme ? LLColor4(0.863f, 0.863f, 0.667f, 1.0f)
+                                              : LLColor4(0.475f, 0.369f, 0.149f, 1.0f);
+
+        auto type_matches_expected = [&](const LLWString& sym_type) -> bool
+        {
+            static const LLWString sFlt = utf8str_to_wstring("float");
+            static const LLWString sInt = utf8str_to_wstring("integer");
+            static const LLWString sKey = utf8str_to_wstring("key");
+            static const LLWString sStr = utf8str_to_wstring("string");
+            if (expected_param_type.empty() || sym_type.empty()) return false;
+            if (sym_type == expected_param_type) return true;
+            if (expected_param_type == sFlt && sym_type == sInt) return true;
+            if ((expected_param_type == sKey && sym_type == sStr) ||
+                (expected_param_type == sStr && sym_type == sKey)) return true;
+            return false;
+        };
+
+        std::set<LLWString> seen_user_names;
+        for (const UserSymbol& sym : mUserSymbols)
+        {
+            if (sym.decl_pos == word_start) continue;
+            if (word_start < sym.scope_start || word_start > sym.scope_end) continue;
+            if ((S32)sym.name.size() < prefix_len) continue;
+
+            LLWString name_prefix_lower = sym.name.substr(0, prefix_len);
+            LLWStringUtil::toLower(name_prefix_lower);
+            if (name_prefix_lower != prefix_lower) continue;
+
+            if (!seen_user_names.insert(sym.name).second) continue;
+
+            const bool exact_prefix = (sym.name.compare(0, prefix_len, prefix) == 0);
+            const bool boost = type_matches_expected(sym.type_name) ||
+                               (!expected_param_type.empty() && !sym.is_function && mLuauLanguage);
+            mAutocompleteItems.push_back({
+                sym.name,
+                sym.tooltip,
+                sym.is_function ? fn_color : var_color,
+                sym.is_function ? LLKeywordToken::TT_FUNCTION : LLKeywordToken::TT_WORD,
+                exact_prefix,
+                boost
+            });
+        }
     }
 
     if (mAutocompleteItems.empty() ||
@@ -3014,6 +3661,7 @@ void LLScriptEditor::applySyntaxSegments(const LLWString& text, const LLKeywords
     segment_vec_t segment_list;
     getKeywords().applySegmentOps(&segment_list, text, ops, *this, style);
     applyBracketColorization(segment_list, text, ops, style);
+    applyUserSymbolColorization(segment_list, text, ops, style);
 
     clearSegments();
     for (segment_vec_t::iterator list_it = segment_list.begin(); list_it != segment_list.end(); ++list_it)
