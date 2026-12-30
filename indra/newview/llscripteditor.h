@@ -120,6 +120,11 @@ private:
         S32  end_line;
         bool collapsed;
     };
+    struct BracePair
+    {
+        S32 open_pos;
+        S32 close_pos;
+    };
 
     struct AutocompleteItem
     {
@@ -195,8 +200,17 @@ private:
     S32         mBoxEndCol;
     std::vector<S32> mBoxPerLineCols;
     std::vector<FoldRegion> mFoldRegions;
+    std::vector<BracePair> mBracePairs;
     std::vector<bool> mHiddenDocLines;
     S32         mFoldTextGeneration;
+    S32         mActiveGuideCursorPos;
+    S32         mActiveGuideTextGen;
+    S32         mActiveOpenLine;
+    S32         mActiveCloseLine;
+    S32         mActiveGuideCol;
+    S32         mBracketCachePos;
+    S32         mBracketCacheTextGen;
+    S32         mBracketMatchPos;
     S32         mHoveredFoldLine;
     S32         mAutoClosePos;
     std::vector<CompileError> mCompileErrors;

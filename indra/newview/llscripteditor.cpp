@@ -247,6 +247,14 @@ LLScriptEditor::LLScriptEditor(const Params& p)
     mBoxEndLine(0),
     mBoxEndCol(0),
     mFoldTextGeneration(-1),
+    mActiveGuideCursorPos(-1),
+    mActiveGuideTextGen(-1),
+    mActiveOpenLine(-1),
+    mActiveCloseLine(-1),
+    mActiveGuideCol(-1),
+    mBracketCachePos(-1),
+    mBracketCacheTextGen(-1),
+    mBracketMatchPos(-1),
     mHoveredFoldLine(-1),
     mAutoClosePos(-1),
     mHasErrorTooltip(false),
@@ -443,6 +451,9 @@ void LLScriptEditor::initKeywords(bool luau_language)
     mKeywordsLSL.initialize(LLSyntaxDefCache::getInstance()->getLSLKeywords(), false);
 
     mLuauLanguage = luau_language;
+    mFoldTextGeneration = -1;
+    mActiveGuideTextGen = -1;
+    mBracketCacheTextGen = -1;
 
 }
 
@@ -847,12 +858,14 @@ void LLScriptEditor::updateFoldRegions()
     std::sort(prev_collapsed_lines.begin(), prev_collapsed_lines.end());
 
     mFoldRegions.clear();
+    mBracePairs.clear();
     const LLWString& text = getWText();
     const S32 len = (S32)text.size();
 
     struct OpenBrace
     {
         S32 line;
+        S32 pos;
     };
     std::vector<OpenBrace> stack;
     S32 cur_line = 0;
@@ -899,7 +912,7 @@ void LLScriptEditor::updateFoldRegions()
         {
             in_string = true;
         }
-        else if (ch == L'/' && i + 1 < len)
+        else if (!mLuauLanguage && ch == L'/' && i + 1 < len)
         {
             if (text[i + 1] == L'/')
             {
@@ -914,14 +927,16 @@ void LLScriptEditor::updateFoldRegions()
         }
         else if (ch == L'{')
         {
-            stack.push_back({cur_line});
+            stack.push_back({cur_line, i});
         }
         else if (ch == L'}')
         {
             if (!stack.empty())
             {
                 const S32 start_line = stack.back().line;
+                const S32 start_pos = stack.back().pos;
                 stack.pop_back();
+                mBracePairs.push_back({start_pos, i});
                 if (cur_line > start_line)
                 {
                     const bool was_collapsed = std::binary_search(prev_collapsed_lines.begin(), prev_collapsed_lines.end(), start_line);
@@ -947,6 +962,9 @@ void LLScriptEditor::updateFoldRegions()
 
     std::sort(mFoldRegions.begin(), mFoldRegions.end(), [](const FoldRegion& a, const FoldRegion& b) {
         return a.start_line < b.start_line;
+    });
+    std::sort(mBracePairs.begin(), mBracePairs.end(), [](const BracePair& a, const BracePair& b) {
+        return a.open_pos < b.open_pos;
     });
 
     rebuildHiddenLines();
@@ -2191,88 +2209,124 @@ void LLScriptEditor::drawBracketAndOccurrenceHighlights()
 
         if (b_pos >= 0)
         {
-            const llwchar open_or_close = text[b_pos];
-            const bool search_forward = (open_or_close == L'(' || open_or_close == L'{' || open_or_close == L'[');
-            const llwchar target = (open_or_close == L'(') ? L')' :
-                                   (open_or_close == L')') ? L'(' :
-                                   (open_or_close == L'{') ? L'}' :
-                                   (open_or_close == L'}') ? L'{' :
-                                   (open_or_close == L'[') ? L']' : L'[';
+            const S32 text_gen = getTextGeneration();
             S32 match_pos = -1;
-            S32 depth = 0;
-            // Skip brackets inside strings or comments using a lightweight forward mask up to max needed range
-            auto is_in_protected = [&](S32 idx) -> bool
+            if (b_pos == mBracketCachePos && text_gen == mBracketCacheTextGen)
             {
-                bool ins = false, inlc = false, inbc = false;
-                for (S32 k = 0; k < idx; ++k)
-                {
-                    const llwchar ch = text[k];
-                    if (ch == L'\n') { inlc = false; continue; }
-                    if (inlc) continue;
-                    if (inbc) { if (ch == L'*' && k + 1 < idx && text[k + 1] == L'/') { inbc = false; ++k; } continue; }
-                    if (ins) { if (ch == L'\\') { ++k; } else if (ch == L'"') { ins = false; } continue; }
-                    if (ch == L'"') ins = true;
-                    else if (ch == L'/' && k + 1 < text_len && text[k + 1] == L'/') { inlc = true; ++k; }
-                    else if (ch == L'/' && k + 1 < text_len && text[k + 1] == L'*') { inbc = true; ++k; }
-                }
-                return ins || inlc || inbc;
-            };
-
-            if (!is_in_protected(b_pos))
+                match_pos = mBracketMatchPos;
+            }
+            else
             {
-                if (search_forward)
+                const llwchar open_or_close = text[b_pos];
+                if (open_or_close == L'{')
                 {
-                    bool ins = false, inlc = false, inbc = false;
-                    for (S32 p = b_pos + 1; p < text_len; ++p)
+                    updateFoldRegions();
+                    auto it = std::lower_bound(mBracePairs.begin(), mBracePairs.end(), b_pos, [](const BracePair& pair, S32 pos) {
+                        return pair.open_pos < pos;
+                    });
+                    if (it != mBracePairs.end() && it->open_pos == b_pos)
                     {
-                        const llwchar ch = text[p];
-                        if (ch == L'\n') { inlc = false; continue; }
-                        if (inlc) continue;
-                        if (inbc) { if (ch == L'*' && p + 1 < text_len && text[p + 1] == L'/') { inbc = false; ++p; } continue; }
-                        if (ins) { if (ch == L'\\') { ++p; } else if (ch == L'"') { ins = false; } continue; }
-                        if (ch == L'"') { ins = true; continue; }
-                        if (ch == L'/' && p + 1 < text_len && text[p + 1] == L'/') { inlc = true; ++p; continue; }
-                        if (ch == L'/' && p + 1 < text_len && text[p + 1] == L'*') { inbc = true; ++p; continue; }
-
-                        if (ch == open_or_close) ++depth;
-                        else if (ch == target)
+                        match_pos = it->close_pos;
+                    }
+                }
+                else if (open_or_close == L'}')
+                {
+                    updateFoldRegions();
+                    for (const BracePair& pair : mBracePairs)
+                    {
+                        if (pair.close_pos == b_pos)
                         {
-                            if (depth == 0) { match_pos = p; break; }
-                            --depth;
+                            match_pos = pair.open_pos;
+                            break;
                         }
                     }
                 }
                 else
                 {
-                    // Scan forward from start to b_pos with a small stack so comments/strings and escapes are exact
-                    std::vector<S32> bstack;
-                    bool ins = false, inlc = false, inbc = false;
-                    for (S32 p = 0; p <= b_pos; ++p)
+                    const bool search_forward = (open_or_close == L'(' || open_or_close == L'[');
+                    const llwchar target = (open_or_close == L'(') ? L')' :
+                                           (open_or_close == L')') ? L'(' :
+                                           (open_or_close == L'[') ? L']' : L'[';
+                    S32 depth = 0;
+                    // Skip brackets inside strings or comments using a lightweight forward mask up to max needed range
+                    auto is_in_protected = [&](S32 idx) -> bool
                     {
-                        const llwchar ch = text[p];
-                        if (ch == L'\n') { inlc = false; continue; }
-                        if (inlc) continue;
-                        if (inbc) { if (ch == L'*' && p + 1 < text_len && text[p + 1] == L'/') { inbc = false; ++p; } continue; }
-                        if (ins) { if (ch == L'\\') { ++p; } else if (ch == L'"') { ins = false; } continue; }
-                        if (ch == L'"') { ins = true; continue; }
-                        if (ch == L'/' && p + 1 < text_len && text[p + 1] == L'/') { inlc = true; ++p; continue; }
-                        if (ch == L'/' && p + 1 < text_len && text[p + 1] == L'*') { inbc = true; ++p; continue; }
-
-                        if (ch == target)
+                        bool ins = false, inlc = false, inbc = false;
+                        for (S32 k = 0; k < idx; ++k)
                         {
-                            bstack.push_back(p);
+                            const llwchar ch = text[k];
+                            if (ch == L'\n') { inlc = false; continue; }
+                            if (inlc) continue;
+                            if (inbc) { if (ch == L'*' && k + 1 < idx && text[k + 1] == L'/') { inbc = false; ++k; } continue; }
+                            if (ins) { if (ch == L'\\') { ++k; } else if (ch == L'"') { ins = false; } continue; }
+                            if (ch == L'"') ins = true;
+                            else if (!mLuauLanguage && ch == L'/' && k + 1 < text_len && text[k + 1] == L'/') { inlc = true; ++k; }
+                            else if (!mLuauLanguage && ch == L'/' && k + 1 < text_len && text[k + 1] == L'*') { inbc = true; ++k; }
                         }
-                        else if (ch == open_or_close && !bstack.empty())
+                        return ins || inlc || inbc;
+                    };
+
+                    if (!is_in_protected(b_pos))
+                    {
+                        if (search_forward)
                         {
-                            if (p == b_pos)
+                            bool ins = false, inlc = false, inbc = false;
+                            for (S32 p = b_pos + 1; p < text_len; ++p)
                             {
-                                match_pos = bstack.back();
-                                break;
+                                const llwchar ch = text[p];
+                                if (ch == L'\n') { inlc = false; continue; }
+                                if (inlc) continue;
+                                if (inbc) { if (ch == L'*' && p + 1 < text_len && text[p + 1] == L'/') { inbc = false; ++p; } continue; }
+                                if (ins) { if (ch == L'\\') { ++p; } else if (ch == L'"') { ins = false; } continue; }
+                                if (ch == L'"') { ins = true; continue; }
+                                if (!mLuauLanguage && ch == L'/' && p + 1 < text_len && text[p + 1] == L'/') { inlc = true; ++p; continue; }
+                                if (!mLuauLanguage && ch == L'/' && p + 1 < text_len && text[p + 1] == L'*') { inbc = true; ++p; continue; }
+
+                                if (ch == open_or_close) ++depth;
+                                else if (ch == target)
+                                {
+                                    if (depth == 0) { match_pos = p; break; }
+                                    --depth;
+                                }
                             }
-                            bstack.pop_back();
+                        }
+                        else
+                        {
+                            // Scan forward from start to b_pos with a small stack so comments/strings and escapes are exact
+                            std::vector<S32> bstack;
+                            bool ins = false, inlc = false, inbc = false;
+                            for (S32 p = 0; p <= b_pos; ++p)
+                            {
+                                const llwchar ch = text[p];
+                                if (ch == L'\n') { inlc = false; continue; }
+                                if (inlc) continue;
+                                if (inbc) { if (ch == L'*' && p + 1 < text_len && text[p + 1] == L'/') { inbc = false; ++p; } continue; }
+                                if (ins) { if (ch == L'\\') { ++p; } else if (ch == L'"') { ins = false; } continue; }
+                                if (ch == L'"') { ins = true; continue; }
+                                if (!mLuauLanguage && ch == L'/' && p + 1 < text_len && text[p + 1] == L'/') { inlc = true; ++p; continue; }
+                                if (!mLuauLanguage && ch == L'/' && p + 1 < text_len && text[p + 1] == L'*') { inbc = true; ++p; continue; }
+
+                                if (ch == target)
+                                {
+                                    bstack.push_back(p);
+                                }
+                                else if (ch == open_or_close && !bstack.empty())
+                                {
+                                    if (p == b_pos)
+                                    {
+                                        match_pos = bstack.back();
+                                        break;
+                                    }
+                                    bstack.pop_back();
+                                }
+                            }
                         }
                     }
                 }
+
+                mBracketCachePos = b_pos;
+                mBracketCacheTextGen = text_gen;
+                mBracketMatchPos = match_pos;
             }
 
             if (match_pos >= 0)
@@ -2433,105 +2487,39 @@ void LLScriptEditor::drawIndentGuides()
         return cols;
     };
 
-    // Determine active { ... } scope around cursor for subtle highlight
-    S32 active_open_line = -1;
-    S32 active_close_line = -1;
-    S32 active_guide_col = -1;
+    // Determine active { ... } scope around cursor for subtle highlight,
+    // using the cached brace table from updateFoldRegions() and caching per (cursor_pos, text_gen).
     const S32 cursor_pos = llclamp(mCursorPos, 0, text_len);
+    const S32 text_gen = getTextGeneration();
+    if (cursor_pos != mActiveGuideCursorPos || text_gen != mActiveGuideTextGen)
     {
-        // Scan from the top so braces inside strings and comments don't count (SLua's // is floor division)
-        std::vector<S32> open_braces;
-        size_t open_depth = 0;
-        S32 open_pos = -1;
-        S32 close_pos = -1;
-        bool reached_cursor = false;
-        bool in_line_comment = false;
-        bool in_block_comment = false;
-        bool in_string = false;
-        for (S32 p = 0; p < text_len; ++p)
+        updateFoldRegions();
+        mActiveOpenLine = -1;
+        mActiveCloseLine = -1;
+        mActiveGuideCol = -1;
+
+        auto it = std::lower_bound(mBracePairs.begin(), mBracePairs.end(), cursor_pos, [](const BracePair& pair, S32 pos) {
+            return pair.open_pos < pos;
+        });
+        while (it != mBracePairs.begin())
         {
-            if (!reached_cursor && p >= cursor_pos)
+            --it;
+            if (it->close_pos >= cursor_pos)
             {
-                reached_cursor = true;
-                if (open_braces.empty())
-                {
-                    break;
-                }
-                open_pos = open_braces.back();
-                open_depth = open_braces.size();
-            }
-
-            const llwchar ch = text[p];
-            if (ch == L'\n')
-            {
-                in_line_comment = false;
-                continue;
-            }
-            if (in_line_comment)
-            {
-                continue;
-            }
-            if (in_block_comment)
-            {
-                if (ch == L'*' && p + 1 < text_len && text[p + 1] == L'/')
-                {
-                    in_block_comment = false;
-                    ++p;
-                }
-                continue;
-            }
-            if (in_string)
-            {
-                if (ch == L'\\')
-                {
-                    ++p;
-                }
-                else if (ch == L'"')
-                {
-                    in_string = false;
-                }
-                continue;
-            }
-
-            if (ch == L'"')
-            {
-                in_string = true;
-            }
-            else if (!mLuauLanguage && ch == L'/' && p + 1 < text_len && text[p + 1] == L'/')
-            {
-                in_line_comment = true;
-                ++p;
-            }
-            else if (!mLuauLanguage && ch == L'/' && p + 1 < text_len && text[p + 1] == L'*')
-            {
-                in_block_comment = true;
-                ++p;
-            }
-            else if (ch == L'{')
-            {
-                open_braces.push_back(p);
-            }
-            else if (ch == L'}')
-            {
-                if (open_pos >= 0 && open_braces.size() == open_depth)
-                {
-                    close_pos = p;
-                    break;
-                }
-                if (!open_braces.empty())
-                {
-                    open_braces.pop_back();
-                }
+                mActiveOpenLine = getLineNumFromDocIndex(it->open_pos);
+                mActiveCloseLine = getLineNumFromDocIndex(it->close_pos);
+                bool open_blank = false;
+                mActiveGuideCol = (compute_line_indent(mActiveOpenLine, open_blank) / INDENT_WIDTH) * INDENT_WIDTH;
+                break;
             }
         }
-        if (open_pos >= 0 && close_pos > open_pos)
-        {
-            active_open_line = getLineNumFromDocIndex(open_pos);
-            active_close_line = getLineNumFromDocIndex(close_pos);
-            bool open_blank = false;
-            active_guide_col = (compute_line_indent(active_open_line, open_blank) / INDENT_WIDTH) * INDENT_WIDTH;
-        }
+
+        mActiveGuideCursorPos = cursor_pos;
+        mActiveGuideTextGen = text_gen;
     }
+    const S32 active_open_line = mActiveOpenLine;
+    const S32 active_close_line = mActiveCloseLine;
+    const S32 active_guide_col = mActiveGuideCol;
 
     const LLRect content_display_rect = getVisibleDocumentRect();
     const S32 tx = mVisibleTextRect.mLeft - content_display_rect.mLeft;
