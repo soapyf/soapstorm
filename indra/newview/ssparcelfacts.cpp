@@ -22,7 +22,7 @@
 #include <map>
 #include <vector>
 
-SSParcelFacts::SSParcelFacts()
+SSTParcelFacts::SSTParcelFacts()
 :   mLocalID(0),
     mGroupOwned(false),
     mCleanOtherTime(0),
@@ -55,7 +55,7 @@ namespace
         std::vector<U8>   mCellFlags;   // 1 queued, 2 asked
         std::deque<U32>   mQueue;       // a deque because an urgent request goes to the FRONT
 
-        std::vector<SSParcelFacts> mFacts;
+        std::vector<SSTParcelFacts> mFacts;
     };
 
     std::map<U64, RegionParcels> sRegions;
@@ -69,7 +69,7 @@ namespace
 
     bool ssParcelProbeOn()
     {
-        static LLCachedControl<bool> on(gSavedSettings, "SSParcelFactsProbe", true);
+        static LLCachedControl<bool> on(gSavedSettings, "SSTParcelFactsProbe", true);
         return on;
     }
 
@@ -127,12 +127,12 @@ namespace
     }
 }
 
-boost::signals2::connection ssParcelFactsAddListener(const ss_parcel_facts_signal_t::slot_type& cb)
+boost::signals2::connection sstParcelFactsAddListener(const ss_parcel_facts_signal_t::slot_type& cb)
 {
     return sSignal.connect(cb);
 }
 
-void ssParcelFactsRequest(LLViewerRegion* regionp, const LLVector3& region_pos, bool urgent)
+void sstParcelFactsRequest(LLViewerRegion* regionp, const LLVector3& region_pos, bool urgent)
 {
     if (!regionp || !ssParcelProbeOn()) return;
 
@@ -146,7 +146,7 @@ void ssParcelFactsRequest(LLViewerRegion* regionp, const LLVector3& region_pos, 
     if (rp->mCellFacts[cell] >= 0 || rp->mCellFlags[cell]) return;
 
     // The per-region ceiling is a ceiling on REQUESTS, not on parcels: a region carved into more parcels than this leaves the remainder unknown, which for every consumer means "no answer" rather than a wrong one. An urgent caller is acting for the user right now and is not made to wait behind a background sweep's budget.
-    static LLCachedControl<U32> budget(gSavedSettings, "SSParcelFactsBudget", 64);
+    static LLCachedControl<U32> budget(gSavedSettings, "SSTParcelFactsBudget", 64);
     if (!urgent && (size_t)rp->mAsked + rp->mQueue.size() >= (size_t)(U32)budget) return;
 
     rp->mCellFlags[cell] = 1;
@@ -154,7 +154,7 @@ void ssParcelFactsRequest(LLViewerRegion* regionp, const LLVector3& region_pos, 
     else        rp->mQueue.push_back((U32)cell);
 }
 
-void ssParcelFactsNoteReply(LLViewerRegion* regionp, const SSParcelFacts& facts)
+void sstParcelFactsNoteReply(LLViewerRegion* regionp, const SSTParcelFacts& facts)
 {
     if (!regionp) return;
 
@@ -192,7 +192,7 @@ void ssParcelFactsNoteReply(LLViewerRegion* regionp, const SSParcelFacts& facts)
     sSignal(regionp, rp->mFacts[(size_t)index]);
 }
 
-bool ssParcelFactsGet(LLViewerRegion* regionp, const LLVector3& region_pos, SSParcelFacts& out)
+bool sstParcelFactsGet(LLViewerRegion* regionp, const LLVector3& region_pos, SSTParcelFacts& out)
 {
     if (!regionp) return false;
 
@@ -209,7 +209,7 @@ bool ssParcelFactsGet(LLViewerRegion* regionp, const LLVector3& region_pos, SSPa
     return true;
 }
 
-bool ssParcelFactsGetByLocalID(LLViewerRegion* regionp, S32 parcel_local_id, SSParcelFacts& out)
+bool sstParcelFactsGetByLocalID(LLViewerRegion* regionp, S32 parcel_local_id, SSTParcelFacts& out)
 {
     if (!regionp) return false;
 
@@ -217,7 +217,7 @@ bool ssParcelFactsGetByLocalID(LLViewerRegion* regionp, S32 parcel_local_id, SSP
     if (!rp) return false;
 
     // Linear over the parcels of one region, which is dozens. A second index would cost more to maintain than it could ever save here.
-    for (const SSParcelFacts& facts : rp->mFacts)
+    for (const SSTParcelFacts& facts : rp->mFacts)
     {
         if (facts.mLocalID == parcel_local_id)
         {
@@ -228,7 +228,7 @@ bool ssParcelFactsGetByLocalID(LLViewerRegion* regionp, S32 parcel_local_id, SSP
     return false;
 }
 
-void ssParcelFactsTick()
+void sstParcelFactsTick()
 {
     if (sRegions.empty()) return;
 
@@ -239,8 +239,8 @@ void ssParcelFactsTick()
         return;
     }
 
-    static LLCachedControl<F32> per_sec(gSavedSettings, "SSParcelFactsPerSec", 2.f);
-    static LLCachedControl<U32> delay_secs(gSavedSettings, "SSParcelFactsDelaySecs", 20);
+    static LLCachedControl<F32> per_sec(gSavedSettings, "SSTParcelFactsPerSec", 2.f);
+    static LLCachedControl<U32> delay_secs(gSavedSettings, "SSTParcelFactsDelaySecs", 20);
 
     const F64 now = (F64)LLTimer::getElapsedSeconds();
     if (sLastTick <= 0.0)
@@ -315,12 +315,12 @@ void ssParcelFactsTick()
     }
 }
 
-void ssParcelFactsForget(U64 handle)
+void sstParcelFactsForget(U64 handle)
 {
     sRegions.erase(handle);
 }
 
-void ssParcelFactsCounts(U32& regions, U32& parcels_known, U32& asked, U32& answered, U32& waiting)
+void sstParcelFactsCounts(U32& regions, U32& parcels_known, U32& asked, U32& answered, U32& waiting)
 {
     regions  = (U32)sRegions.size();
     asked    = sSent;
@@ -335,10 +335,10 @@ void ssParcelFactsCounts(U32& regions, U32& parcels_known, U32& asked, U32& answ
     }
 }
 
-std::string ssParcelFactsMetricsString()
+std::string sstParcelFactsMetricsString()
 {
     U32 regions = 0, known = 0, asked = 0, answered = 0, waiting = 0;
-    ssParcelFactsCounts(regions, known, asked, answered, waiting);
+    sstParcelFactsCounts(regions, known, asked, answered, waiting);
 
     return llformat("parcels: %u known across %u regions, %u asked, %u answered, %u waiting",
                     known, regions, asked, answered, waiting);

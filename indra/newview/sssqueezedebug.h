@@ -13,7 +13,7 @@
 // Uploads a synthetic full mip chain BC7 texture through the ordinary LLImageGL path, re-uploads it into the same texture name, then replaces it with an uncompressed image, logging GL errors and the change in LLImageGL::getTextureBytesAllocated() at each step.
 void ss_squeeze_self_test();
 
-// Re-reads SSSqueezeEnabled into LLImageGL::sSqueezeEnabled so the gate can be flipped without a restart.
+// Re-reads SSTSqueezeEnabled into LLImageGL::sSqueezeEnabled so the gate can be flipped without a restart.
 void ss_squeeze_refresh_enabled();
 
 #endif // SS_SQUEEZEDEBUG_H

@@ -49,7 +49,7 @@
 
     <!-- Master Toggle -->
     <check_box
-     control_name="SSPBREnabled"
+     control_name="SSTPBREnabled"
      follows="left|top"
      height="16"
      label="Enable PBR Rendering"
@@ -75,8 +75,8 @@
     </text>
 
     <check_box
-     control_name="SSPBRMaterialsEnabled"
-     enabled_control="SSPBREnabled"
+     control_name="SSTPBRMaterialsEnabled"
+     enabled_control="SSTPBREnabled"
      follows="left|top"
      height="16"
      label="glTF PBR Materials"
@@ -88,8 +88,8 @@
      width="490" />
 
     <check_box
-     control_name="SSPBRSmartFallback"
-     enabled_control="SSPBREnabled"
+     control_name="SSTPBRSmartFallback"
+     enabled_control="SSTPBREnabled"
      follows="left|top"
      height="16"
      label="Smart Classic Fallback for Blank Textures"
@@ -102,7 +102,7 @@
 
     <check_box
      control_name="RenderTerrainPBREnabled"
-     enabled_control="SSPBREnabled"
+     enabled_control="SSTPBREnabled"
      follows="left|top"
      height="16"
      label="PBR Terrain"
@@ -115,7 +115,7 @@
 
     <check_box
      control_name="RenderReflectionProbeVolumes"
-     enabled_control="SSPBREnabled"
+     enabled_control="SSTPBREnabled"
      follows="left|top"
      height="16"
      label="PBR Reflection Probes"
@@ -141,8 +141,8 @@
     </text>
 
     <check_box
-     control_name="SSPBRClassicLighting"
-     enabled_control="SSPBREnabled"
+     control_name="SSTPBRClassicLighting"
+     enabled_control="SSTPBREnabled"
      follows="left|top"
      height="16"
      label="Classic Lighting Mode (Pre-PBR Tone Curve)"

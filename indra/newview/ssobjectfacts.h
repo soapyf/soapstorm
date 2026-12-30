@@ -56,9 +56,9 @@ enum ESSObjectFactsSource : U32
     SS_OBJFACTS_LIVE        = 1 << 2,   // filled from a live LLViewerObject, so the flags, position and scale are current rather than remembered
 };
 
-struct SSObjectFacts
+struct SSTObjectFacts
 {
-    SSObjectFacts();
+    SSTObjectFacts();
 
     LLUUID      mObjectID;
     LLUUID      mOwnerID;
@@ -99,49 +99,49 @@ struct SSObjectFacts
 };
 
 // Everything known about an object in a region, or false when nothing is. `mHave` on a true return says which sources have contributed.
-bool ssObjectFactsGet(U64 region_handle, const LLUUID& object_id, SSObjectFacts& out);
+bool sstObjectFactsGet(U64 region_handle, const LLUUID& object_id, SSTObjectFacts& out);
 
 // Evaluated at drain time, just before a message would be built, so a caller can withdraw a request that has since become pointless. Returning false costs nothing and is counted separately from an answer. Optional - an absent filter means "still wanted".
 typedef std::function<bool()> ss_objfacts_filter_t;
 
 // Ask for an object's ObjectProperties. Deduped against everything already known, already queued and already in flight, so it is cheap to call from a hot path. `urgent` jumps the settling delay and the per-region ceiling and goes to the head of the queue; it does not skip the rate limit.
-void ssObjectFactsRequest(LLViewerRegion* regionp, U32 local_id, const LLUUID& object_id,
+void sstObjectFactsRequest(LLViewerRegion* regionp, U32 local_id, const LLUUID& object_id,
                           bool urgent = false, ss_objfacts_filter_t still_wanted = ss_objfacts_filter_t());
 
 // The call for a feature that is ALREADY walking live objects - a wind flow map over the region's volumes, say. Reads the update flags, region position and scale straight off the object, then fills in from the cache whatever only a reply could have supplied. Returns true for any live object, because the object is itself an answer; `mHave` says how complete the rest is.
 //
 // Deliberately does NOT read LLViewerObject::getPhysicsShapeType(): that getter sends an ObjectPhysicsProperties request when the value is unknown (llviewerobject.cpp:7568-7573), so calling it across a region's worth of objects would fire thousands of messages from what reads like a field access. A caller that wants it should ask the object directly and mean it.
-bool ssObjectFactsResolve(LLViewerObject* objectp, SSObjectFacts& out);
+bool sstObjectFactsResolve(LLViewerObject* objectp, SSTObjectFacts& out);
 
 // Returns true for live objects that should never be probed (dead, physical, character, temporary, or moving).
-bool ssObjectFactsShouldSkip(const LLViewerObject* objectp);
+bool sstObjectFactsShouldSkip(const LLViewerObject* objectp);
 
 // Queue a select probe for a live object. Same as the local-id form, for callers that already hold the object.
-void ssObjectFactsRequestFor(LLViewerObject* objectp, bool urgent = false, ss_objfacts_filter_t still_wanted = ss_objfacts_filter_t());
+void sstObjectFactsRequestFor(LLViewerObject* objectp, bool urgent = false, ss_objfacts_filter_t still_wanted = ss_objfacts_filter_t());
 
 // True when a select probe for this object would actually be queued: already answered, already queued and already in flight all read false. This exists so a caller on a hot path can avoid building a request - and the filter functor that goes with it - only to have it thrown away, which for the region object cache is thousands of allocations a second it would otherwise pay for nothing.
-bool ssObjectFactsWouldQueue(U64 region_handle, const LLUUID& object_id);
+bool sstObjectFactsWouldQueue(U64 region_handle, const LLUUID& object_id);
 
 // Ask the region for its pathfinding linkset table. One HTTP GET, no selection. Two hard limits, both measured rather than assumed: the reply covers only objects the agent OWNS OR CAN MODIFY, and the capability is only addressable for the agent's own region. Called automatically for the agent's region on a long refresh interval; exposed for a caller that wants it sooner.
-void ssObjectFactsRequestPathfinding(LLViewerRegion* regionp);
+void sstObjectFactsRequestPathfinding(LLViewerRegion* regionp);
 
 // Prime the cache from a caller's own persistent store, so a fact learned in an earlier session is not paid for again. Marks the object as having been answered for.
-void ssObjectFactsSeedGroup(U64 region_handle, const LLUUID& object_id, const LLUUID& group_id);
+void sstObjectFactsSeedGroup(U64 region_handle, const LLUUID& object_id, const LLUUID& group_id);
 
 // One ObjectProperties reply, from LLSelectMgr::processObjectProperties. Returns true when this object was one of ours, which the caller uses to suppress its missing-node warning - a probed object is in no selection, so without that a thousand-object sweep writes a thousand warnings.
-bool ssObjectFactsNoteProperties(const LLUUID& object_id, const LLUUID& owner_id, const LLUUID& group_id,
+bool sstObjectFactsNoteProperties(const LLUUID& object_id, const LLUUID& owner_id, const LLUUID& group_id,
                                  const LLUUID& creator_id, U64 creation_date,
                                  U32 base_mask, U32 owner_mask, U32 group_mask, U32 everyone_mask, U32 next_owner_mask,
                                  const std::string& name, const std::string& description);
 
 // Fired as each record gains something it did not have. The handle names the region the fact belongs to.
-typedef boost::signals2::signal<void (U64, const SSObjectFacts&)> ss_object_facts_signal_t;
-boost::signals2::connection ssObjectFactsAddListener(const ss_object_facts_signal_t::slot_type& cb);
+typedef boost::signals2::signal<void (U64, const SSTObjectFacts&)> ss_object_facts_signal_t;
+boost::signals2::connection sstObjectFactsAddListener(const ss_object_facts_signal_t::slot_type& cb);
 
-void ssObjectFactsTick();
-void ssObjectFactsForget(U64 handle);
+void sstObjectFactsTick();
+void sstObjectFactsForget(U64 handle);
 
-void ssObjectFactsCounts(U32& known, U32& asked, U32& answered, U32& waiting, U32& withdrawn, U32& navmesh_known);
-std::string ssObjectFactsMetricsString();
+void sstObjectFactsCounts(U32& known, U32& asked, U32& answered, U32& waiting, U32& withdrawn, U32& navmesh_known);
+std::string sstObjectFactsMetricsString();
 
 #endif // SS_OBJECTFACTS_H

@@ -32,44 +32,44 @@ class LLViewerRegion;
 // A ghost's whole lifecycle. RECORDED and the promotion states live on the .roc record; these three are the visit-scoped half.
 enum ESSROCGhostState : U8
 {
-    SSROC_GHOST_LIVE      = 0,  // injected, awaiting the simulator's word. Survives being reaped and re-rezzed by the stock invisibility culling - the TTL keeps ticking either way.
-    SSROC_GHOST_CONFIRMED = 1,  // the simulator mentioned this object at this local id, so it is the sim's now and the ROC is done with it
-    SSROC_GHOST_RETIRED   = 2,  // derezzed by TTL, by a local-id takeover or by the trash-all sweep. The .roc RECORD is untouched: silence is never evidence of deletion.
+    SSTROC_GHOST_LIVE      = 0,  // injected, awaiting the simulator's word. Survives being reaped and re-rezzed by the stock invisibility culling - the TTL keeps ticking either way.
+    SSTROC_GHOST_CONFIRMED = 1,  // the simulator mentioned this object at this local id, so it is the sim's now and the ROC is done with it
+    SSTROC_GHOST_RETIRED   = 2,  // derezzed by TTL, by a local-id takeover or by the trash-all sweep. The .roc RECORD is untouched: silence is never evidence of deletion.
 };
 
 // Why a region visit did or did not paint ghosts. A CLOSED set, latched at every single exit from armRegion and reported once per region arrival, because the previous shape of this - one boolean printed as "mode B, no injection" - was assigned at only one of four return sites and read as "the simulator restarted" for three cases that were nothing of the kind. That one string was enough to make a working feature look permanently inert. Nothing here may ever be inferred from a default value: every path sets its own.
 enum ESSROCArmOutcome : U8
 {
-    SSROC_ARM_PENDING           = 0,  // the tick has not attempted this region yet
-    SSROC_ARM_NO_HANDSHAKE      = 1,  // the region was tracked but its handshake never reached us, so the local-id epoch was never knowable - what a mid-session enable looks like
-    SSROC_ARM_LOAD_IN_FLIGHT    = 2,  // armed after the bounded wait expired with the disk read still outstanding; re-armed for free if the file lands later
-    SSROC_ARM_NO_FILE           = 3,  // the disk read completed and there was no .roc at all - a first visit
-    SSROC_ARM_FILE_EMPTY        = 4,  // a .roc exists but holds no records
-    SSROC_ARM_REGION_ID_MISMATCH= 5,  // the file was written for a different region under the same handle
-    SSROC_ARM_CACHEID_CHANGED   = 6,  // the true mode B: the simulator restarted, every stored local id belongs to somebody else now
-    SSROC_ARM_PLAN_EMPTY        = 7,  // mode A held and the file had records, but none of them qualified on either tier
-    SSROC_ARM_INJECTED          = 8,  // ghosts were planned and injection ran
-    SSROC_ARM_COUNT             = 9,
+    SSTROC_ARM_PENDING           = 0,  // the tick has not attempted this region yet
+    SSTROC_ARM_NO_HANDSHAKE      = 1,  // the region was tracked but its handshake never reached us, so the local-id epoch was never knowable - what a mid-session enable looks like
+    SSTROC_ARM_LOAD_IN_FLIGHT    = 2,  // armed after the bounded wait expired with the disk read still outstanding; re-armed for free if the file lands later
+    SSTROC_ARM_NO_FILE           = 3,  // the disk read completed and there was no .roc at all - a first visit
+    SSTROC_ARM_FILE_EMPTY        = 4,  // a .roc exists but holds no records
+    SSTROC_ARM_REGION_ID_MISMATCH= 5,  // the file was written for a different region under the same handle
+    SSTROC_ARM_CACHEID_CHANGED   = 6,  // the true mode B: the simulator restarted, every stored local id belongs to somebody else now
+    SSTROC_ARM_PLAN_EMPTY        = 7,  // mode A held and the file had records, but none of them qualified on either tier
+    SSTROC_ARM_INJECTED          = 8,  // ghosts were planned and injection ran
+    SSTROC_ARM_COUNT             = 9,
 };
 
-const char* ssROCArmOutcomeName(U8 outcome);
+const char* sstROCArmOutcomeName(U8 outcome);
 
-class SSROCGhostMgr : public LLSingleton<SSROCGhostMgr>
+class SSTROCGhostMgr : public LLSingleton<SSTROCGhostMgr>
 {
-    LLSINGLETON(SSROCGhostMgr);
-    ~SSROCGhostMgr();
+    LLSINGLETON(SSTROCGhostMgr);
+    ~SSTROCGhostMgr();
 
 public:
-    // Gated by SSROCEnabled and SSROCGhostsEnabled together, so ghosts can be turned off without giving up the ledger, the terrain cache or the promotion pipeline underneath them.
+    // Gated by SSTROCEnabled and SSTROCGhostsEnabled together, so ghosts can be turned off without giving up the ledger, the terrain cache or the promotion pipeline underneath them.
     static bool enabled();
 
-    // The store's async load completion, forwarded by SSROCAuxMgr. Holds the file; the plan is not built until the handshake says whether the stored local ids still mean anything.
-    void onRegionFileLoaded(U64 handle, SSROCFilePtr file);
+    // The store's async load completion, forwarded by SSTROCAuxMgr. Holds the file; the plan is not built until the handshake says whether the stored local ids still mean anything.
+    void onRegionFileLoaded(U64 handle, SSTROCFilePtr file);
 
-    // LLViewerRegion::unpackRegionHandshake, forwarded by SSROCAuxMgr with the simulator's CacheID. A mismatch means the simulator restarted and every stored local id is now somebody else's, which is what decides mode A against mode B.
+    // LLViewerRegion::unpackRegionHandshake, forwarded by SSTROCAuxMgr with the simulator's CacheID. A mismatch means the simulator restarted and every stored local id is now somebody else's, which is what decides mode A against mode B.
     void onRegionHandshake(LLViewerRegion* regionp, const LLUUID& cache_id);
 
-    // LLWorld::removeRegion, forwarded by SSROCAuxMgr. Reports the visit's outcome and hands the created-but-unconfirmed entries to the save-time purge, which runs later inside the region destructor.
+    // LLWorld::removeRegion, forwarded by SSTROCAuxMgr. Reports the visit's outcome and hands the created-but-unconfirmed entries to the save-time purge, which runs later inside the region destructor.
     void onRegionRemoved(LLViewerRegion* regionp);
 
     void shutdown();
@@ -110,7 +110,7 @@ public:
         U32 mMissedSends     = 0;   // cache misses refused at the reserved-id floor - must stay zero, and is logged loudly if it ever does not
 
         // One counter per ESSROCArmOutcome, so the session summary answers "how often did this feature decline, and for which reason" without anyone having to grep a whole log for per-region lines.
-        U32 mOutcomes[SSROC_ARM_COUNT] = { 0 };
+        U32 mOutcomes[SSTROC_ARM_COUNT] = { 0 };
     };
     const Metrics& metrics() const { return mMetrics; }
     std::string metricsString() const;
@@ -138,7 +138,7 @@ private:
 
         U64          mHandle;
         LLUUID       mRegionID;
-        SSROCFilePtr mFile;
+        SSTROCFilePtr mFile;
         LLUUID       mCacheID;
         bool         mHaveHandshake;
         bool         mLoadDone;      // the async .roc read has landed, WITH OR WITHOUT a file. Without this the handshake can win the race on a large file or a busy worker pool and the region is written off as "no file" for the whole visit while its cache arrives a frame later.
@@ -170,8 +170,8 @@ private:
     RegionGhosts* stateFor(U64 handle);
     void armRegion(LLViewerRegion* regionp, RegionGhosts& rg);
     void finishArm(RegionGhosts& rg, U8 outcome);
-    void buildShadowPlan(RegionGhosts& rg, const SSROCInjectPolicy& policy);
-    bool injectOne(LLViewerRegion* regionp, RegionGhosts& rg, const SSROCRecord& rec);
+    void buildShadowPlan(RegionGhosts& rg, const SSTROCInjectPolicy& policy);
+    bool injectOne(LLViewerRegion* regionp, RegionGhosts& rg, const SSTROCRecord& rec);
     void retireGhost(LLViewerRegion* regionp, RegionGhosts& rg, Ghost& ghost, const char* why);
     void confirmGhost(RegionGhosts& rg, Ghost& ghost, U32 flags);
     void trashRegion(LLViewerRegion* regionp, RegionGhosts& rg);
@@ -190,13 +190,13 @@ private:
     Metrics                      mMetrics;
 };
 
-// The four stock entry points, as free functions so each stock file costs one include and one line. Injection deliberately does NOT appear here: it goes through LLViewerRegion::ssROCActivateCacheEntry, which is the only stock path that neither speaks to the simulator, nor moves a statistic, nor re-enters the ledger's recording hooks - so no re-entrancy guard is needed anywhere.
-void ssROCGhostTick();
-void ssROCGhostNoteKill(LLViewerRegion* regionp, U32 local_id, const LLUUID& full_id);
+// The four stock entry points, as free functions so each stock file costs one include and one line. Injection deliberately does NOT appear here: it goes through LLViewerRegion::sstROCActivateCacheEntry, which is the only stock path that neither speaks to the simulator, nor moves a statistic, nor re-enters the ledger's recording hooks - so no re-entrancy guard is needed anywhere.
+void sstROCGhostTick();
+void sstROCGhostNoteKill(LLViewerRegion* regionp, U32 local_id, const LLUUID& full_id);
 
 // The one hard fail-safe: true when a local id falls in the ROC's reserved range and must never be queued as a cache miss, because requestCacheMisses sends that queue to the simulator as a RequestMultipleObjects once a second. Nothing allocates in that range today, so this can only fire on a grid whose id policy has changed - which is exactly when a silent send would be hardest to notice. Turns "the ROC never causes a send" from an audit of every call site into one comparison. See doc/region_object_cache.md.
-bool ssROCRefuseCacheMiss(U32 local_id);
-void ssROCGhostSuppress(LLViewerObject* objectp);
-void ssROCPurgeInjectedEntries(LLViewerRegion* regionp, LLVOCacheEntry::vocache_entry_map_t& cache_map);
+bool sstROCRefuseCacheMiss(U32 local_id);
+void sstROCGhostSuppress(LLViewerObject* objectp);
+void sstROCPurgeInjectedEntries(LLViewerRegion* regionp, LLVOCacheEntry::vocache_entry_map_t& cache_map);
 
 #endif // SS_ROCGHOST_H

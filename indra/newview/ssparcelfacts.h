@@ -31,9 +31,9 @@ class LLViewerRegion;
 constexpr S32 SS_PARCELFACTS_SEQ_ID = -70000;
 
 // One parcel, as the simulator described it. Everything in the ParcelProperties reply that is a property OF THE LAND is kept; the per-visit counters that are really about the viewer's own selection are not.
-struct SSParcelFacts
+struct SSTParcelFacts
 {
-    SSParcelFacts();
+    SSTParcelFacts();
 
     S32         mLocalID;          // the simulator's own id for this parcel within the region
     LLUUID      mOwnerID;          // the owner, or the GROUP when mGroupOwned - a deeded parcel's group is packed into the owner field
@@ -53,28 +53,28 @@ struct SSParcelFacts
 };
 
 // The answer for the parcel under a region-local position, or false when it has not been learned. False is always the safe reading: it means unknown, never "no".
-bool ssParcelFactsGet(LLViewerRegion* regionp, const LLVector3& region_pos, SSParcelFacts& out);
+bool sstParcelFactsGet(LLViewerRegion* regionp, const LLVector3& region_pos, SSTParcelFacts& out);
 
 // The same by the simulator's own parcel id, for a caller holding one from elsewhere.
-bool ssParcelFactsGetByLocalID(LLViewerRegion* regionp, S32 parcel_local_id, SSParcelFacts& out);
+bool sstParcelFactsGetByLocalID(LLViewerRegion* regionp, S32 parcel_local_id, SSTParcelFacts& out);
 
 // Ask about the parcel under a position. Cheap to call repeatedly and from a hot path: a parcel already known, already queued or already asked about costs one indexed byte and a return.
 //
 // `urgent` is for a caller acting on the user's behalf right now - a floater opening, a tag being looked up for something about to be drawn. It skips the settling delay and the per-region ceiling, and goes to the head of the queue. It does NOT skip the rate limit, because nothing does.
-void ssParcelFactsRequest(LLViewerRegion* regionp, const LLVector3& region_pos, bool urgent = false);
+void sstParcelFactsRequest(LLViewerRegion* regionp, const LLVector3& region_pos, bool urgent = false);
 
 // Fired once per parcel as its reply lands, for consumers that would rather be told than poll. The region pointer is valid for the duration of the call and no longer.
-typedef boost::signals2::signal<void (LLViewerRegion*, const SSParcelFacts&)> ss_parcel_facts_signal_t;
-boost::signals2::connection ssParcelFactsAddListener(const ss_parcel_facts_signal_t::slot_type& cb);
+typedef boost::signals2::signal<void (LLViewerRegion*, const SSTParcelFacts&)> ss_parcel_facts_signal_t;
+boost::signals2::connection sstParcelFactsAddListener(const ss_parcel_facts_signal_t::slot_type& cb);
 
 // Called from the private branch in LLViewerParcelMgr::processParcelProperties.
-void ssParcelFactsNoteReply(LLViewerRegion* regionp, const SSParcelFacts& facts);
+void sstParcelFactsNoteReply(LLViewerRegion* regionp, const SSTParcelFacts& facts);
 
 // Drains the queue at the metered rate. Called from LLWorld::updateRegions.
-void ssParcelFactsTick();
+void sstParcelFactsTick();
 
-void ssParcelFactsForget(U64 handle);
-void ssParcelFactsCounts(U32& regions, U32& parcels_known, U32& asked, U32& answered, U32& waiting);
-std::string ssParcelFactsMetricsString();
+void sstParcelFactsForget(U64 handle);
+void sstParcelFactsCounts(U32& regions, U32& parcels_known, U32& asked, U32& answered, U32& waiting);
+std::string sstParcelFactsMetricsString();
 
 #endif // SS_PARCELFACTS_H

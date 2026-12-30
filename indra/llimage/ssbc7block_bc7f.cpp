@@ -45,17 +45,17 @@ namespace
     //   Default   ~50 Mpix/s   adds the three-subset modes 0/2 and dual-plane RGB; 32 dB on that block, and never worse than the portable backend anywhere
     //
     // HIGH is Default because that is the preset the owner chose for the store: a texture is encoded once and read from disk for the life of the cache, and at fifty megapixels a second per worker the pool is supply limited many times over, so there is nothing to buy by stepping down. The cheaper rungs exist for the controller to fall back to under a real backlog. The partially and non-analytical presets above Default were measured too and are noted in the doc; they buy a few dB on smooth content for 3-10x the time and were not taken.
-    const U32 sFlags[SSBC7_QUALITY_COUNT] =
+    const U32 sFlags[SSTBC7_QUALITY_COUNT] =
     {
-        basist::bc7f::cPackBC7FlagDefaultFaster,    // SSBC7_QUALITY_FAST
-        basist::bc7f::cPackBC7FlagDefaultFast,      // SSBC7_QUALITY_BALANCED
-        basist::bc7f::cPackBC7FlagDefault           // SSBC7_QUALITY_HIGH
+        basist::bc7f::cPackBC7FlagDefaultFaster,    // SSTBC7_QUALITY_FAST
+        basist::bc7f::cPackBC7FlagDefaultFast,      // SSTBC7_QUALITY_BALANCED
+        basist::bc7f::cPackBC7FlagDefault           // SSTBC7_QUALITY_HIGH
     };
     // </SS:Nexii>
 }
 
 // bc7f reads a block as sixteen four byte pixels and writes sixteen bytes, and neither side carries an alignment requirement beyond a byte, so the caller's buffers are used as they are - no staging.
-void ssBC7EncodeBlocksRGBA(U32 num_blocks, const U8* rgba_blocks, U8* out_blocks, SSBC7Quality quality)
+void sstBC7EncodeBlocksRGBA(U32 num_blocks, const U8* rgba_blocks, U8* out_blocks, SSTBC7Quality quality)
 {
     if (num_blocks == 0)
     {
@@ -66,48 +66,48 @@ void ssBC7EncodeBlocksRGBA(U32 num_blocks, const U8* rgba_blocks, U8* out_blocks
 
     // <SS:Nexii> Squeeze adaptive quality - a profile outside the table would index past the end of a static array, so it is clamped rather than trusted. BALANCED is the fallback because it is the cheapest preset that still has the partitioned modes, so a corrupted value degrades to something usable rather than to the one preset with a known blind spot.
     U32 profile = (U32)quality;
-    if (profile >= (U32)SSBC7_QUALITY_COUNT) profile = (U32)SSBC7_QUALITY_BALANCED;
+    if (profile >= (U32)SSTBC7_QUALITY_COUNT) profile = (U32)SSTBC7_QUALITY_BALANCED;
     const U32 flags = sFlags[profile];
 
     for (U32 i = 0; i < num_blocks; ++i)
     {
-        basist::bc7f::fast_pack_bc7_auto_rgba(out_blocks + (size_t)i * SSBC7ENC_BLOCK_BYTES,
-                                              reinterpret_cast<const basist::color_rgba*>(rgba_blocks + (size_t)i * SSBC7ENC_BLOCK_TEXELS * 4),
+        basist::bc7f::fast_pack_bc7_auto_rgba(out_blocks + (size_t)i * SSTBC7ENC_BLOCK_BYTES,
+                                              reinterpret_cast<const basist::color_rgba*>(rgba_blocks + (size_t)i * SSTBC7ENC_BLOCK_TEXELS * 4),
                                               flags);
     }
 }
 
 // The two hundreds are bc7f's range, the one hundreds were bc7e's and the low numbers are the portable backend's, so a blob encoded by one is never mistaken for another's output. All remain valid BC7 whatever the stamp says - what the stamp buys is that the cache is wiped rather than read by a decoder that means something else by the same bytes.
 //
-// <SS:Nexii> Squeeze adaptive quality - a PLAIN BACKEND ID with no quality term, and it must stay that way. The profile lives in SSBC7Record::mQuality, and a record encoded at a low profile is upgraded in place by the idle pass rather than being invalidated wholesale. This value changing again should mean the BLOCK FORMAT changed, never that a setting did.
-U32 ssBC7BlockBackendVersion()
+// <SS:Nexii> Squeeze adaptive quality - a PLAIN BACKEND ID with no quality term, and it must stay that way. The profile lives in SSTBC7Record::mQuality, and a record encoded at a low profile is upgraded in place by the idle pass rather than being invalidated wholesale. This value changing again should mean the BLOCK FORMAT changed, never that a setting did.
+U32 sstBC7BlockBackendVersion()
 {
     return 200;
 }
 
-const char* ssBC7BlockBackendName()
+const char* sstBC7BlockBackendName()
 {
     return "bc7f";
 }
 
 // <SS:Nexii> Squeeze adaptive quality - the bc7f preset each level actually maps to, so the log line that reports a change names the thing that changed rather than an enum ordinal.
-const char* ssBC7QualityName(SSBC7Quality quality)
+const char* sstBC7QualityName(SSTBC7Quality quality)
 {
     switch (quality)
     {
-        case SSBC7_QUALITY_FAST: return "faster";
-        case SSBC7_QUALITY_HIGH: return "default";
+        case SSTBC7_QUALITY_FAST: return "faster";
+        case SSTBC7_QUALITY_HIGH: return "default";
         default:                 return "fast";
     }
 }
 
-bool ssBC7BackendHasQualityProfiles()
+bool sstBC7BackendHasQualityProfiles()
 {
     return true;
 }
 
 // Apache 2.0 asks that the notices travel with the work, and Basis Universal's NOTICE file adds that its attribution notices be reproduced. The full licence text and those notices ship in licenses.txt, which is the copy that satisfies the licence; this shorter line exists so the credit is also somewhere a user will actually look. "Basis Universal" is Binomial's trademark, so it is named and not claimed.
-const char* ssBC7BlockBackendAttribution()
+const char* sstBC7BlockBackendAttribution()
 {
     return "Basis Universal(TM) bc7f texture encoder, Copyright (C) 2016-2026 Binomial LLC, used under the Apache License 2.0.\n"
            "Basis Universal is a trademark of Binomial LLC. See licenses.txt.\n";

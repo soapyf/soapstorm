@@ -81,24 +81,24 @@ namespace
 
 void ss_squeeze_refresh_enabled()
 {
-    LLImageGL::sSqueezeEnabled = gSavedSettings.getBOOL("SSSqueezeEnabled");
-    LL_INFOS("Squeeze") << "SSSqueezeEnabled is now " << (LLImageGL::sSqueezeEnabled ? "on" : "off")
+    LLImageGL::sSqueezeEnabled = gSavedSettings.getBOOL("SSTSqueezeEnabled");
+    LL_INFOS("Squeeze") << "SSTSqueezeEnabled is now " << (LLImageGL::sSqueezeEnabled ? "on" : "off")
         << ", BC7 uploads " << (LLImageGL::canUseSqueeze() ? "permitted" : "gated off") << LL_ENDL;
 
     // The encode side keeps its own snapshot of the same settings, because it is read from the texture fetch thread and that thread has no business touching the control group. Refreshing both from one place is what stops the upload gate and the encode gate from ever disagreeing.
-    ssBC7EncodeRefreshPolicy();
+    sstBC7EncodeRefreshPolicy();
 
     // <SS:Nexii> Squeeze - and the read side, for the same reason: the read gate and the encode gate must come from ONE function or a session can end up encoding what it will not serve, or serving from a store nothing is filling.
-    ssBC7ServeRefreshPolicy();
+    sstBC7ServeRefreshPolicy();
 
-    // <SS:Nexii> Squeeze promotion - and the fill side, for exactly the same reason. SSSqueezeNetworkPromote is read here and nowhere else, so this is the call that makes the preferences checkbox mean something rather than decorate the panel.
-    ssBC7PromoteRefreshPolicy();
+    // <SS:Nexii> Squeeze promotion - and the fill side, for exactly the same reason. SSTSqueezeNetworkPromote is read here and nowhere else, so this is the call that makes the preferences checkbox mean something rather than decorate the panel.
+    sstBC7PromoteRefreshPolicy();
 
-    // <SS:Nexii/> Squeeze adaptive quality - and the controller, so SSSqueezeEncodeQuality can be pinned or handed back to the adaptive ladder mid-session. It used to need a restart because a different profile meant a different encoder version and therefore a wiped store; with the profile in the record, changing it now costs nothing already written.
-    ssBC7AdaptiveRefreshPolicy();
+    // <SS:Nexii/> Squeeze adaptive quality - and the controller, so SSTSqueezeEncodeQuality can be pinned or handed back to the adaptive ladder mid-session. It used to need a restart because a different profile meant a different encoder version and therefore a wiped store; with the profile in the record, changing it now costs nothing already written.
+    sstBC7AdaptiveRefreshPolicy();
 
     // <SS:Nexii/> Squeeze region manifests - and the pre-warm, for the same reason again: the recorder and the read gate must agree about whether the feature is on, or a session can spend a walk recording uuids into a manifest nothing will ever be allowed to serve.
-    ssBC7ManifestRefreshPolicy();
+    sstBC7ManifestRefreshPolicy();
     // </SS:Nexii>
     // </SS:Nexii>
 }
@@ -113,7 +113,7 @@ void ss_squeeze_self_test()
 
     LL_INFOS("Squeeze") << "GL " << gGLManager.mGLVersion
         << ", mHasBPTC " << (gGLManager.mHasBPTC ? 1 : 0)
-        << ", SSSqueezeEnabled " << (LLImageGL::sSqueezeEnabled ? 1 : 0)
+        << ", SSTSqueezeEnabled " << (LLImageGL::sSqueezeEnabled ? 1 : 0)
         << ", canUseSqueeze " << (LLImageGL::canUseSqueeze() ? 1 : 0) << LL_ENDL;
 
     if (!LLImageGL::canUseSqueeze())

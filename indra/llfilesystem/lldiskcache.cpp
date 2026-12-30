@@ -97,7 +97,7 @@ LLDiskCache::LLDiskCache(const std::string& cache_dir,
     }
     // </FS:Ansariel>
     // <SS:Nexii> Strata - brought up BEFORE the static assets are copied in. prepopulateCacheWithStatic decides what to copy by asking whether the loose file exists, so the store has to be answering questions by then or it would re-copy every static asset on every startup.
-    SSStrataStore::instance().initStore(cache_dir, (U64)max_size_bytes);
+    SSTStrataStore::instance().initStore(cache_dir, (U64)max_size_bytes);
     // </SS:Nexii>
 
     // <FS:Beq> add static assets into the new cache after clear.
@@ -154,14 +154,14 @@ void LLDiskCache::purge()
     // <SS:Nexii> Publishes the walk's cost on EVERY exit, including the under-the-watermark early return below, which is the path this pass usually takes and the one the pre-existing timing never reached.
     //
     // Only the ASSET tier's walk is timed here. The whole-iteration figure is taken in LLPurgeDiskCacheThread::run instead, because the texture tier's pack and reclaim runs after this function returns on the same thread, and it is the larger of the two tenants - timing only this half would have reported the smaller share of the sweep as though it were all of it.
-    struct SSStrataScanTimer
+    struct SSTStrataScanTimer
     {
         U32 mScanMs{0};
         U32 mScanFiles{0};
 
-        ~SSStrataScanTimer()
+        ~SSTStrataScanTimer()
         {
-            SSStrataStore* pub = SSStrataStore::live();
+            SSTStrataStore* pub = SSTStrataStore::live();
             if (!pub) return;
             pub->metrics().mLastScanFiles = mScanFiles;
             pub->metrics().mLastScanMs    = mScanMs;
@@ -169,7 +169,7 @@ void LLDiskCache::purge()
     } lap;
 
     // One entry per loose asset file, carrying everything both the packer and the drain need. This replaces the old file_info pair-of-pairs: the packer needs the uuid and the static-asset pin as well as the time, size and path, and threading four more parallel containers through the same loop is how those eventually disagree.
-    std::vector<SSStrataLooseFile> loose;
+    std::vector<SSTStrataLooseFile> loose;
 
 #if LL_WINDOWS
     std::wstring cache_path(ll_convert<std::wstring>(sCacheDir));
@@ -232,8 +232,8 @@ void LLDiskCache::purge()
                          std::chrono::high_resolution_clock::now() - start_time).count();
 
     // The pack pass. It marks every entry it consumed, so nothing below counts or deletes a file that is now inside a volume.
-    SSStrataStore* strata = SSStrataStore::live();
-    ESSStrataPackVerdict pack_verdict = SSSTRATA_PACK_DISABLED;
+    SSTStrataStore* strata = SSTStrataStore::live();
+    ESSStrataPackVerdict pack_verdict = SSTSTRATA_PACK_DISABLED;
     uintmax_t packed_bytes = 0;
     U32 packed_files = 0;
     uintmax_t strata_bytes = 0;
@@ -243,7 +243,7 @@ void LLDiskCache::purge()
         strata->setBudgetBytes((U64)mMaxSizeBytes);   // FSDiskCacheSize is movable mid-session through setMaxSizeBytes, and a budget read once at startup would ignore that
         pack_verdict = strata->packPass(loose);
 
-        for (const SSStrataLooseFile& lf : loose)
+        for (const SSTStrataLooseFile& lf : loose)
         {
             if (!lf.mPacked) continue;
             packed_bytes += lf.mSize;
@@ -255,14 +255,14 @@ void LLDiskCache::purge()
     const uintmax_t governed_total = file_size_total + strata_bytes;
 
     // <SS:Nexii> Published from the same scan that builds the line below, because this is the number a user sees in Explorer and it was the one that made the feature look broken during a cold cache burst while only ever appearing in a log. Recomputing it for the overlay would mean a second full directory walk on the purge thread.
-    if (SSStrataStore* pub = SSStrataStore::live())
+    if (SSTStrataStore* pub = SSTStrataStore::live())
     {
         pub->metrics().mLooseFiles = (U32)(loose.size() - packed_files);
         pub->metrics().mLooseBytes = (U64)file_size_total;
     }
     // </SS:Nexii>
 
-    LL_INFOS("LLDiskCache") << "Strata pack: " << ssStrataPackVerdictName(pack_verdict) << ", folded " << packed_files << " files ("
+    LL_INFOS("LLDiskCache") << "Strata pack: " << sstStrataPackVerdictName(pack_verdict) << ", folded " << packed_files << " files ("
                             << (packed_bytes / (1024 * 1024)) << " MB); loose now " << (loose.size() - packed_files) << " files / "
                             << (file_size_total / (1024 * 1024)) << " MB, volumes " << (strata_bytes / (1024 * 1024)) << " MB" << LL_ENDL;
 
@@ -275,7 +275,7 @@ void LLDiskCache::purge()
     }
 
     // Oldest first, which is what lets the drain below take one loose file at a time in age order and compare each one against the coldest volume.
-    std::sort(loose.begin(), loose.end(), [](const SSStrataLooseFile& x, const SSStrataLooseFile& y)
+    std::sort(loose.begin(), loose.end(), [](const SSTStrataLooseFile& x, const SSTStrataLooseFile& y)
     {
         return x.mTime < y.mTime;
     });
@@ -299,7 +299,7 @@ void LLDiskCache::purge()
     std::vector<U8> outcome(loose.size(), (U8)SS_PURGE_KEEP);
     size_t li = 0;
     bool first_reclaim = true;
-    ESSStrataReclaimVerdict last_verdict = SSSTRATA_RECLAIM_NOT_NEEDED;
+    ESSStrataReclaimVerdict last_verdict = SSTSTRATA_RECLAIM_NOT_NEEDED;
 
     // Asking the store on every single loose deletion would rescan its whole index each time, which on a full
     // cache is tens of thousands of records against a drain that can delete thousands of files. Two facts bound
@@ -336,7 +336,7 @@ void LLDiskCache::purge()
             last_verdict = strata->reclaimColdest(loose_day, first_reclaim, got);
             first_reclaim = false;
 
-            if (last_verdict == SSSTRATA_RECLAIM_RAN)
+            if (last_verdict == SSTSTRATA_RECLAIM_RAN)
             {
                 freed += (uintmax_t)got;
                 reclaimed_bytes += (uintmax_t)got;
@@ -347,11 +347,11 @@ void LLDiskCache::purge()
 
             // TOO_YOUNG is the only refusal a later, newer loose file can overturn. Everything else is a
             // property of the tier rather than of the day, so re-asking would only cost another index scan.
-            if (last_verdict != SSSTRATA_RECLAIM_TOO_YOUNG) reclaim_exhausted = true;
+            if (last_verdict != SSTSTRATA_RECLAIM_TOO_YOUNG) reclaim_exhausted = true;
         }
         else if (!strata)
         {
-            last_verdict = SSSTRATA_RECLAIM_DISABLED;
+            last_verdict = SSTSTRATA_RECLAIM_DISABLED;
             reclaim_exhausted = true;
         }
 
@@ -359,11 +359,11 @@ void LLDiskCache::purge()
         {
             // Nothing left this pass can free. Saying WHY is the whole point of the verdict names: "over the watermark and every volume is still warm" and "over the watermark and the feature is off" must never look alike from a log.
             LL_INFOS("LLDiskCache") << "Purge stopped " << ((governed_total - freed) / (1024 * 1024)) << " MB above target: no loose files left and Strata declined with "
-                                    << ssStrataReclaimVerdictName(last_verdict) << LL_ENDL;
+                                    << sstStrataReclaimVerdictName(last_verdict) << LL_ENDL;
             break;
         }
 
-        SSStrataLooseFile& lf = loose[li];
+        SSTStrataLooseFile& lf = loose[li];
         const bool removed = boost::filesystem::remove(ss_native_path(lf.mPath), ec);
         if (ec.failed())
         {
@@ -403,7 +403,7 @@ void LLDiskCache::purge()
         {
             if (!LLApp::isRunning()) return;
 
-            const SSStrataLooseFile& lf = loose[i];
+            const SSTStrataLooseFile& lf = loose[i];
             const char* action = "KEEP";
             if (lf.mPacked)                             action = "PACKED";
             else if (outcome[i] == SS_PURGE_DELETE)     action = "DELETE";
@@ -478,7 +478,7 @@ const std::string LLDiskCache::getCacheInfo()
     cache_info << std::setprecision(1);
     cache_info << "Max size " << max_in_mb << " MB ";
     cache_info << "(" << percent_used << "% used)";
-    if (SSStrataStore* strata = SSStrataStore::live())
+    if (SSTStrataStore* strata = SSTStrataStore::live())
     {
         cache_info << " [" << strata->statusString() << "]";
     }   // <SS:Nexii/> Strata - the volumes are most of the cache once packing has caught up, so leaving them out of the About box would make the reported number meaningless
@@ -562,7 +562,7 @@ void LLDiskCache::clearCache()
             if (boost::filesystem::is_regular_file(*iter, ec) && !ec.failed())
             {
                 const std::string file_path_str = ss_utf8_path((*iter).path());
-                if (file_path_str.find(SSSTRATA_DIR_NAME) == std::string::npos)
+                if (file_path_str.find(SSTSTRATA_DIR_NAME) == std::string::npos)
                 {
                     boost::filesystem::remove(*iter, ec);
                     if (ec.failed())
@@ -579,7 +579,7 @@ void LLDiskCache::clearCache()
     }
 
     // <SS:Nexii> Strata - outside the is_directory branch on purpose. The volumes live in a child directory of their own, so a cache directory that has gone missing is exactly the case where they still need wiping rather than the case where they can be skipped.
-    SSStrataStore::instance().purgeAll();
+    SSTStrataStore::instance().purgeAll();
     // </SS:Nexii>
     LL_INFOS() << "Cleared cache " << sCacheDir << LL_ENDL;
 }
@@ -689,7 +689,7 @@ uintmax_t LLDiskCache::dirFileSize(const std::string& dir, bool force)
 // <FS:Beq> Lets not scan every single time if we can avoid it eh?
     // return total_file_size;
     // <SS:Nexii> Strata - a volume file is not named sl_cache_*, so the prefix filter above walks straight past it. Adding the tier here rather than loosening the filter keeps the prefix guard - which is what stands between a mis-set cache path and a directory walk over somebody's documents - exactly as strict as it was.
-    if (SSStrataStore* strata = SSStrataStore::live())
+    if (SSTStrataStore* strata = SSTStrataStore::live())
     {
         total_file_size += (uintmax_t)strata->allocatedBytes();
     }
@@ -731,7 +731,7 @@ void LLPurgeDiskCacheThread::run()
 
         const auto ss_now = std::chrono::high_resolution_clock::now();
 
-        if (SSStrataStore* pub = SSStrataStore::live())
+        if (SSTStrataStore* pub = SSTStrataStore::live())
         {
             const U32 lap_ms = (U32)std::chrono::duration_cast<std::chrono::milliseconds>(ss_now - ss_lap_start).count();
             pub->metrics().mLastLapMs = lap_ms;
@@ -743,16 +743,16 @@ void LLPurgeDiskCacheThread::run()
         {
             static bool  ss_rate_primed = false;
             static std::chrono::high_resolution_clock::time_point ss_prev_at;
-            static U32   ss_prev_reads[SSSTRATA_TENANT_COUNT] = { 0 };
-            static U64   ss_prev_bytes[SSSTRATA_TENANT_COUNT] = { 0 };
+            static U32   ss_prev_reads[SSTSTRATA_TENANT_COUNT] = { 0 };
+            static U64   ss_prev_bytes[SSTSTRATA_TENANT_COUNT] = { 0 };
 
             const F64 elapsed = ss_rate_primed
                 ? std::chrono::duration<F64>(ss_now - ss_prev_at).count()
                 : 0.0;
 
-            for (U32 t = 0; t < SSSTRATA_TENANT_COUNT; ++t)
+            for (U32 t = 0; t < SSTSTRATA_TENANT_COUNT; ++t)
             {
-                SSStrataStore* tier = SSStrataStore::live((ESSStrataTenant)t);
+                SSTStrataStore* tier = SSTStrataStore::live((ESSStrataTenant)t);
                 if (!tier) continue;
 
                 const U32 reads = tier->metrics().mReadsServed.load();

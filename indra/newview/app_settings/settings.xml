@@ -13482,7 +13482,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <integer>0</integer>
     </map>
     <!-- <SS:Nexii> HUD supersampling -->
-    <key>SSHUDSupersample</key>
+    <key>SSTHUDSupersample</key>
     <map>
       <key>Comment</key>
       <string>Supersample factor for HUD attachments: 1 = off, 2 or 4 = render HUDs at NxN resolution and downsample (antialiases HUD edges, costs NxN HUD fill and an extra render target)</string>
@@ -13495,7 +13495,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Backup</key>
       <integer>1</integer>
     </map>
-    <key>SSAlphaMaskTrustedDiscard</key>
+    <key>SSTAlphaMaskTrustedDiscard</key>
     <map>
       <key>Comment</key>
       <string>Coarsest texture discard level whose automatic alpha-mask verdict is trusted (finer levels are also trusted; coarser levels are provisional). Textures uploaded at a coarser level than this are treated as alpha masks when nearly every texel is opaque, instead of being alpha-blended (and depth-sorted) until a trusted level arrives. 2 = quarter resolution and finer are trusted (eighth resolution and coarser are provisional). -1 = stock behaviour, every level is trusted.</string>
@@ -26095,7 +26095,7 @@ Change of this parameter will affect the layout of buttons in notification toast
     </map>
     <!-- </FS:Soapstorm> -->
     <!-- <SS:Nexii> Region Object Cache - see doc/region_object_cache.md -->
-    <key>SSROCEnabled</key>
+    <key>SSTROCEnabled</key>
     <map>
       <key>Comment</key>
       <string>Enable the Region Object Cache: rez previously-seen static objects as suppressed ghosts on entering a known region, and restore cached terrain, water height and environment. Off until soaked.</string>
@@ -26106,7 +26106,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
-    <key>SSROCBackObjectCache</key>
+    <key>SSTROCBackObjectCache</key>
     <map>
       <key>Comment</key>
       <string>Fill the object cache from the region object cache instead of from the .slc files. The region cache already stores everything an .slc entry holds and more, survives a simulator restart, and has no 128-region limit. Off until soaked: turning it off restores the stock object cache on the next region entry, and the .slc files are left untouched so nothing is lost by doing so.</string>
@@ -26117,7 +26117,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
-    <key>SSROCBackMaxSeed</key>
+    <key>SSTROCBackMaxSeed</key>
     <map>
       <key>Comment</key>
       <string>Most cache entries to build from the region object cache on entering one region, freshest first. Zero means no limit. A ceiling here only costs cache misses the simulator answers, so it is a safety valve rather than a tuning knob.</string>
@@ -26128,7 +26128,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
-    <key>SSROCDiskBudgetMB</key>
+    <key>SSTROCDiskBudgetMB</key>
     <map>
       <key>Comment</key>
       <string>Disk budget for the region object cache in megabytes. Nothing is evicted until this is approached, then whole least-recently-visited region files are dropped.</string>
@@ -26139,7 +26139,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>2048</integer>
     </map>
-    <key>SSROCGhostTTL</key>
+    <key>SSTROCGhostTTL</key>
     <map>
       <key>Comment</key>
       <string>Seconds a cached ghost object stays rendered without confirmation from the simulator before it is derezzed. The cache record survives: only an answered existence sweep or a KillObject deletes one.</string>
@@ -26150,7 +26150,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>120.0</real>
     </map>
-    <key>SSROCTrashThresholdPct</key>
+    <key>SSTROCTrashThresholdPct</key>
     <map>
       <key>Comment</key>
       <string>Percentage of a region's ghosts that must be affirmatively refuted before the whole region cache is discarded as stale.</string>
@@ -26161,7 +26161,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>20</integer>
     </map>
-    <key>SSROCSweepKeysPerRequest</key>
+    <key>SSTROCSweepKeysPerRequest</key>
     <map>
       <key>Comment</key>
       <string>Maximum object keys sent in one LSL bridge RocSweep request. Held below the bridge transport limit so neither request nor reply can be truncated - see doc/roc_bridge_spec.md.</string>
@@ -26172,7 +26172,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>50</integer>
     </map>
-    <key>SSROCSweepIntervalSecs</key>
+    <key>SSTROCSweepIntervalSecs</key>
     <map>
       <key>Comment</key>
       <string>Minimum seconds between LSL bridge RocSweep requests, so sweeps never starve the bridge event queue that also serves movelock, AO and flight assist.</string>
@@ -26183,7 +26183,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>7.0</real>
     </map>
-    <key>SSROCVisitHours</key>
+    <key>SSTROCVisitHours</key>
     <map>
       <key>Comment</key>
       <string>Hours spent in a region that count as one more visit for cache promotion. Time actually spent somewhere is evidence it is worth caching, so a long stay counts for more than a fly-through.</string>
@@ -26194,7 +26194,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>2.0</real>
     </map>
-    <key>SSROCRecentGhostMinutes</key>
+    <key>SSTROCRecentGhostMinutes</key>
     <map>
       <key>Comment</key>
       <string>Scenery confirmed this recently is drawn again on returning to a region, without waiting for it to earn a place in the long term cache. Region contents rarely change over a few hours, so hopping between regions gets the benefit immediately. Set to 0 to draw only long term cached scenery.</string>
@@ -26205,10 +26205,10 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>180</integer>
     </map>
-    <key>SSROCPromoteVisits</key>
+    <key>SSTROCPromoteVisits</key>
     <map>
       <key>Comment</key>
-      <string>Visits required before an object that cannot be auto-returned is cached for instant rez. Counts region entries plus every SSROCVisitHours of time spent there.</string>
+      <string>Visits required before an object that cannot be auto-returned is cached for instant rez. Counts region entries plus every SSTROCVisitHours of time spent there.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -26216,7 +26216,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>2</integer>
     </map>
-    <key>SSObjectFactsPathfinding</key>
+    <key>SSTObjectFactsPathfinding</key>
     <map>
       <key>Comment</key>
       <string>Read the region's pathfinding table once per region. It names every object the region treats as permanent, unmovable landscape, for one request and no object selection at all.</string>
@@ -26227,7 +26227,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>SSObjectFactsPathfindingRefreshSecs</key>
+    <key>SSTObjectFactsPathfindingRefreshSecs</key>
     <map>
       <key>Comment</key>
       <string>How long a region's pathfinding table is trusted before it is read again.</string>
@@ -26238,7 +26238,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>600</integer>
     </map>
-    <key>SSROCNavmeshPermanentBonus</key>
+    <key>SSTROCNavmeshPermanentBonus</key>
     <map>
       <key>Comment</key>
       <string>How much it counts toward caching an object that the region's own navigation mesh treats it as permanent landscape. Nothing that can move is allowed to shape a navigation mesh, so this is a strong signal.</string>
@@ -26249,7 +26249,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>0.25</real>
     </map>
-    <key>SSObjectFactsProbe</key>
+    <key>SSTObjectFactsProbe</key>
     <map>
       <key>Comment</key>
       <string>Ask the simulator which group each remembered object is set to, so objects on group land can be recognised as safe from auto-return. Nothing is asked twice and the answers are kept with the region.</string>
@@ -26260,7 +26260,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>SSObjectFactsPacketsPerSec</key>
+    <key>SSTObjectFactsPacketsPerSec</key>
     <map>
       <key>Comment</key>
       <string>Batches of up to 255 objects asked about per second. Selecting a thousand objects at once is ordinary, so this is about not crowding a region while it is still loading rather than about keeping the count low.</string>
@@ -26271,7 +26271,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>2.0</real>
     </map>
-    <key>SSObjectFactsOutstanding</key>
+    <key>SSTObjectFactsOutstanding</key>
     <map>
       <key>Comment</key>
       <string>Most answers allowed to be in flight at once. The replies are the heavy direction - each one carries a name, description and permissions - so this is the number that actually paces the sweep.</string>
@@ -26282,7 +26282,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>2000</integer>
     </map>
-    <key>SSObjectFactsBudget</key>
+    <key>SSTObjectFactsBudget</key>
     <map>
       <key>Comment</key>
       <string>Most objects to ask about in any one region in a session.</string>
@@ -26293,7 +26293,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>5000</integer>
     </map>
-    <key>SSObjectFactsDelaySecs</key>
+    <key>SSTObjectFactsDelaySecs</key>
     <map>
       <key>Comment</key>
       <string>Seconds to leave a region alone before asking about its objects, so the questions never land while it is still streaming.</string>
@@ -26304,7 +26304,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>25</integer>
     </map>
-    <key>SSParcelFactsProbe</key>
+    <key>SSTParcelFactsProbe</key>
     <map>
       <key>Comment</key>
       <string>Ask the simulator who owns each parcel a remembered object stands on, so objects belonging to a landowner can be recognised as safe from auto-return. One metered request per parcel, never per object, and nothing is asked twice.</string>
@@ -26315,7 +26315,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>SSParcelFactsPerSec</key>
+    <key>SSTParcelFactsPerSec</key>
     <map>
       <key>Comment</key>
       <string>Parcel questions asked per second, across all regions together. The limit exists because these ride the same connection as the object updates they help along.</string>
@@ -26326,7 +26326,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>2.0</real>
     </map>
-    <key>SSParcelFactsBudget</key>
+    <key>SSTParcelFactsBudget</key>
     <map>
       <key>Comment</key>
       <string>Most parcel questions to ask about any one region in a session. A region carved into more parcels than this leaves the rest unanswered, which costs patience rather than correctness.</string>
@@ -26337,7 +26337,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>64</integer>
     </map>
-    <key>SSParcelFactsDelaySecs</key>
+    <key>SSTParcelFactsDelaySecs</key>
     <map>
       <key>Comment</key>
       <string>Seconds to leave a region alone before asking it anything, so the questions never land while it is still streaming objects.</string>
@@ -26348,10 +26348,10 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>20</integer>
     </map>
-    <key>SSROCProbeMeasure</key>
+    <key>SSTROCProbeMeasure</key>
     <map>
       <key>Comment</key>
-      <string>ROC Phase 1.5 gate: measure how fast and how completely the simulator probes the object cache on region entry, and log a report when leaving the region. Independent of SSROCEnabled because it measures the simulator rather than the cache.</string>
+      <string>ROC Phase 1.5 gate: measure how fast and how completely the simulator probes the object cache on region entry, and log a report when leaving the region. Independent of SSTROCEnabled because it measures the simulator rather than the cache.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -26359,7 +26359,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
-    <key>SSROCPromoteDaysUnproven</key>
+    <key>SSTROCPromoteDaysUnproven</key>
     <map>
       <key>Comment</key>
       <string>Distinct days an object must be seen before it is cached when it could NOT be shown to be safe from parcel auto-return. Only real days count here, because an object on a timer can vanish with no warning.</string>
@@ -26370,7 +26370,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>3</integer>
     </map>
-    <key>SSROCPromoteScore</key>
+    <key>SSTROCPromoteScore</key>
     <map>
       <key>Comment</key>
       <string>Score an object must reach to be cached, from 0 to 1. Lower values cache more of a region and more speculatively.</string>
@@ -26381,7 +26381,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>0.40</real>
     </map>
-    <key>SSROCPublicWorksBonus</key>
+    <key>SSTROCPublicWorksBonus</key>
     <map>
       <key>Comment</key>
       <string>Score added to objects owned by a Mole (Linden Department of Public Works). These build the permanent landscape of the mainland - roads, bridges, terraforming, public builds - so they are cached readily. Moving public works such as trains are physical and are excluded before scoring ever happens.</string>
@@ -26392,10 +26392,10 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>0.25</real>
     </map>
-    <key>SSROCRequireAutoReturnProof</key>
+    <key>SSTROCRequireAutoReturnProof</key>
     <map>
       <key>Comment</key>
-      <string>Only cache objects that were shown to be safe from parcel auto-return. Turning this off lets unproven objects in after SSROCPromoteDaysUnproven days instead.</string>
+      <string>Only cache objects that were shown to be safe from parcel auto-return. Turning this off lets unproven objects in after SSTROCPromoteDaysUnproven days instead.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -26403,7 +26403,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
-    <key>SSROCSettledStaySecs</key>
+    <key>SSTROCSettledStaySecs</key>
     <map>
       <key>Comment</key>
       <string>Seconds that must be spent in a region before its objects are scored for caching on leaving. Short fly-throughs still record what they saw, they just do not decide anything.</string>
@@ -26414,7 +26414,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>180</integer>
     </map>
-    <key>SSROCMaxOwnerLookups</key>
+    <key>SSTROCMaxOwnerLookups</key>
     <map>
       <key>Comment</key>
       <string>Most owner name lookups the region cache may start for one region. Owners are looked up only to spot Linden Department of Public Works builds, are deduplicated across the whole session, and any left unresolved simply take the slower path.</string>
@@ -26425,7 +26425,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>128</integer>
     </map>
-    <key>SSROCMaxRecordsPerRegion</key>
+    <key>SSTROCMaxRecordsPerRegion</key>
     <map>
       <key>Comment</key>
       <string>Most objects the region cache remembers for one region. Cached objects and long-observed ones are kept first; dropping one only means it has to be seen again.</string>
@@ -26436,7 +26436,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>30000</integer>
     </map>
-    <key>SSROCMaxGhostsPerRegion</key>
+    <key>SSTROCMaxGhostsPerRegion</key>
     <map>
       <key>Comment</key>
       <string>Most cached objects rezzed on entering one region.</string>
@@ -26447,7 +26447,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>30000</integer>
     </map>
-    <key>SSROCGhostsEnabled</key>
+    <key>SSTROCGhostsEnabled</key>
     <map>
       <key>Comment</key>
       <string>Draw a known region back from its cache the moment you arrive, instead of waiting for the simulator to describe every object in turn. Turning this off keeps the terrain cache and the object ledger underneath it running.</string>
@@ -26458,7 +26458,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>SSROCGhostPromotedTier</key>
+    <key>SSTROCGhostPromotedTier</key>
     <map>
       <key>Comment</key>
       <string>Draw objects that earned a place in the long term cache. These are the ones worth showing after days or weeks away.</string>
@@ -26469,10 +26469,10 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>SSROCGhostRecentTier</key>
+    <key>SSTROCGhostRecentTier</key>
     <map>
       <key>Comment</key>
-      <string>Draw anything confirmed within SSROCRecentGhostMinutes, whatever its long term standing. A region's contents barely change over a few hours, so this is what makes hopping between a handful of regions pay off straight away.</string>
+      <string>Draw anything confirmed within SSTROCRecentGhostMinutes, whatever its long term standing. A region's contents barely change over a few hours, so this is what makes hopping between a handful of regions pay off straight away.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -26480,7 +26480,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>SSROCGhostCreateEntries</key>
+    <key>SSTROCGhostCreateEntries</key>
     <map>
       <key>Comment</key>
       <string>Let the region cache rebuild an object the simulator's own cache file no longer holds, instead of only revealing ones it does. Off by default: the ordinary path can check a remembered object against what the simulator wrote and refuse a mismatch, and this one cannot, so a reassigned object id would be drawn as the wrong object. It has never yet been needed in practice.</string>
@@ -26491,7 +26491,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
-    <key>SSROCGhostSuppress</key>
+    <key>SSTROCGhostSuppress</key>
     <map>
       <key>Comment</key>
       <string>Keep objects drawn from cache quiet and still until the simulator confirms them: no attached sound, no spin, and no touch, pay or sit affordance they may no longer have.</string>
@@ -26502,7 +26502,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>SSROCInjectPerFrame</key>
+    <key>SSTROCInjectPerFrame</key>
     <map>
       <key>Comment</key>
       <string>Most cached objects drawn back per frame. Painting a whole region takes many frames on purpose; raising this fills the scene sooner at the cost of a heavier arrival.</string>
@@ -26513,7 +26513,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>200</integer>
     </map>
-    <key>SSROCInjectMsPerFrame</key>
+    <key>SSTROCInjectMsPerFrame</key>
     <map>
       <key>Comment</key>
       <string>Milliseconds per frame the region cache may spend drawing objects back. This is the ceiling that actually protects the frame rate on arrival, whatever the per-frame object count allows.</string>
@@ -26524,7 +26524,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>2.0</real>
     </map>
-    <key>SSROCGhostArmWaitSecs</key>
+    <key>SSTROCGhostArmWaitSecs</key>
     <map>
       <key>Comment</key>
       <string>Seconds to wait for a region's cache file to be read from disk before giving up on drawing it back this visit. The simulator's handshake and the disk read race, and on a large cache the handshake usually wins.</string>
@@ -26535,7 +26535,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>8.0</real>
     </map>
-    <key>SSROCGhostSelectable</key>
+    <key>SSTROCGhostSelectable</key>
     <map>
       <key>Comment</key>
       <string>Let objects drawn from cache be selected before the simulator confirms them. On, editing or right-clicking one that is no longer there clears it away immediately; off, they are click-through until confirmed.</string>
@@ -26546,7 +26546,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>SSROCGhostShadowMeasure</key>
+    <key>SSTROCGhostShadowMeasure</key>
     <map>
       <key>Comment</key>
       <string>On a region whose simulator restarted since the last visit, work out how much of the remembered region would have been worth drawing back and how much the simulator sent anyway. Draws nothing; it only records the answer in the log.</string>
@@ -26559,7 +26559,7 @@ Change of this parameter will affect the layout of buttons in notification toast
     </map>
     <!-- </SS:Nexii> -->
     <!-- <SS:Nexii> Strata - asset volumes, see doc/strata.md -->
-    <key>SSStrataEnabled</key>
+    <key>SSTStrataEnabled</key>
     <map>
       <key>Comment</key>
       <string>Store cached assets inside a few large volume files instead of tens of thousands of individual ones. Turning this off leaves any existing volumes in place, still readable, and simply stops new assets being folded into them.</string>
@@ -26570,7 +26570,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>SSStrataPackAgeSeconds</key>
+    <key>SSTStrataPackAgeSeconds</key>
     <map>
       <key>Comment</key>
       <string>How long a cached asset must sit unchanged before it is folded into a volume. Mesh data is filled in level by level after it first arrives, so a short value here costs extra work rather than correctness.</string>
@@ -26581,7 +26581,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>300</integer>
     </map>
-    <key>SSStrataMaxObjectKB</key>
+    <key>SSTStrataMaxObjectKB</key>
     <map>
       <key>Comment</key>
       <string>Cached assets larger than this stay as individual files. The measured cache has no assets anywhere near the default, so this is a safety valve rather than a tuning knob.</string>
@@ -26592,7 +26592,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>8192</integer>
     </map>
-    <key>SSStrataTextures</key>
+    <key>SSTStrataTextures</key>
     <map>
       <key>Comment</key>
       <string>Store cached J2C texture bodies inside a few large volume files instead of the tens of thousands of individual ones in texturecache. Turning this off leaves any existing volumes in place, still readable, and simply stops new texture bodies being folded into them.</string>
@@ -26603,7 +26603,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>SSStrataBudgetEnforce</key>
+    <key>SSTStrataBudgetEnforce</key>
     <map>
       <key>Comment</key>
       <string>Treat the cache size setting as a genuine total that every cache tier is held inside. While this is off the tiers keep the separate budgets they have always had, which together authorise more than twice the number the cache size slider shows, and the viewer only reports in the log what the total would have done. Turning this on will delete cached data that currently survives; nothing is lost that cannot be fetched again.</string>
@@ -26614,7 +26614,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
-    <key>SSStrataAssetCachePercent</key>
+    <key>SSTStrataAssetCachePercent</key>
     <map>
       <key>Comment</key>
       <string>Share of the total cache size given to cached assets - meshes, sounds, animations and everything else that is not a texture. Set to 0 to ignore the percentage and use the fixed FSDiskCacheSize instead. Only has any effect while the total is being enforced.</string>
@@ -26627,7 +26627,7 @@ Change of this parameter will affect the layout of buttons in notification toast
     </map>
     <!-- </SS:Nexii> -->
     <!-- <SS:Nexii> Squeeze - GPU-compressed textures, see doc/super_compressed_textures.md -->
-    <key>SSSqueezeEnabled</key>
+    <key>SSTSqueezeEnabled</key>
     <map>
       <key>Comment</key>
       <string>Keep textures on the graphics card in BC7 compressed form instead of raw pixels, using roughly a quarter of the video memory. Falls back to the normal texture path on cards without BC7 support.</string>
@@ -26638,7 +26638,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
-    <key>SSSqueezeBackgroundEncode</key>
+    <key>SSTSqueezeBackgroundEncode</key>
     <map>
       <key>Comment</key>
       <string>Build compressed texture copies in the background on spare processor cores. When off, only compressed textures already on disk are used.</string>
@@ -26649,7 +26649,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>SSSqueezePromote</key>
+    <key>SSTSqueezePromote</key>
     <map>
       <key>Comment</key>
       <string>Compress textures already sitting in the texture cache while nothing else needs the processor. This costs no download at all - it only uses what is already on your disk - and it is how most compressed copies get made.</string>
@@ -26660,7 +26660,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>SSSqueezeNetworkPromote</key>
+    <key>SSTSqueezeNetworkPromote</key>
     <map>
       <key>Comment</key>
       <string>Quietly finish downloading partly-downloaded textures in the background so they can be compressed. Compressed copies are only ever made from full resolution, so without this the cache fills much more slowly. Only runs while nothing else is downloading, never during teleports or login, and is limited by the two settings below.</string>
@@ -26671,7 +26671,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-<key>SSSqueezeEncodeThreads</key>
+<key>SSTSqueezeEncodeThreads</key>
     <map>
       <key>Comment</key>
       <string>Processor cores used for texture compression. 0 picks a sensible number automatically. Compression runs at low priority.</string>
@@ -26682,7 +26682,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
-    <key>SSSqueezeMinTextureSize</key>
+    <key>SSTSqueezeMinTextureSize</key>
     <map>
       <key>Comment</key>
       <string>Smallest texture worth compressing, given as a square size. 256 means "at least as many pixels as a 256x256", so a 512x128 banner counts as large enough because it holds exactly as many. The video memory saved grows with the square of the size while the cost of a record stays flat, so the benefit sits almost entirely in large textures: one 1024 saves as much as two hundred and fifty 64s.</string>
@@ -26693,10 +26693,10 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>256</integer>
     </map>
-    <key>SSSqueezeCachePercent</key>
+    <key>SSTSqueezeCachePercent</key>
     <map>
       <key>Comment</key>
-      <string>Share of the total cache size given to compressed textures, as a percent. BC7 is the tier the renderer actually reads from, so it is meant to be a large share. Set to 0 to ignore the percentage and use the fixed SSBC7CacheSize instead. Compressed textures are a flat 8 bits per pixel on disk while the original JPEG2000 files are heavily compressed, so an equal split by bytes is nothing like an equal split by number of textures kept.</string>
+      <string>Share of the total cache size given to compressed textures, as a percent. BC7 is the tier the renderer actually reads from, so it is meant to be a large share. Set to 0 to ignore the percentage and use the fixed SSTBC7CacheSize instead. Compressed textures are a flat 8 bits per pixel on disk while the original JPEG2000 files are heavily compressed, so an equal split by bytes is nothing like an equal split by number of textures kept.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -26704,7 +26704,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>50</integer>
     </map>
-    <key>SSSqueezeEncodeQuality</key>
+    <key>SSTSqueezeEncodeQuality</key>
     <map>
       <key>Comment</key>
       <string>Texture compression quality. 0 is fastest but handles blocks containing several unrelated colours badly, 1 brings in the modes that fix that, 2 is the best quality. 3 is the default and picks between them automatically: best quality while the machine keeps up, stepping down only while there is a real backlog, and re-encoding the rushed ones at best quality again once it is idle. Takes effect immediately and never re-compresses what is already cached.</string>
@@ -26715,7 +26715,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>3</integer>
     </map>
-    <key>SSSqueezeUpgradeIdle</key>
+    <key>SSTSqueezeUpgradeIdle</key>
     <map>
       <key>Comment</key>
       <string>When the machine is idle and nothing is waiting to be compressed, go back over textures that were compressed at a lower quality and redo them at the best one.</string>
@@ -26726,7 +26726,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>SSBC7CacheSize</key>
+    <key>SSTBC7CacheSize</key>
     <map>
       <key>Comment</key>
       <string>Disk space in megabytes for compressed texture copies. These sit alongside the normal texture cache rather than replacing it, so this is additional disk use.</string>
@@ -26737,7 +26737,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>2048</integer>
     </map>
-    <key>SSSqueezeReadEnabled</key>
+    <key>SSTSqueezeReadEnabled</key>
     <map>
       <key>Comment</key>
       <string>Use the compressed textures already on disk instead of decoding the originals again. This is the setting that actually saves video memory; turning it off leaves the viewer building compressed copies it never reads.</string>
@@ -26748,7 +26748,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>SSMaterialAlphaFailOpaque</key>
+    <key>SSTMaterialAlphaFailOpaque</key>
     <map>
       <key>Comment</key>
       <string>When a surface says it has see-through parts but the setting that says how to treat them has not arrived from the region yet, draw it solid rather than see-through. Without this a surface in a neighbouring region can go completely invisible instead of merely looking wrong for a moment.</string>
@@ -26759,7 +26759,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>SSSqueezeReadThreads</key>
+    <key>SSTSqueezeReadThreads</key>
     <map>
       <key>Comment</key>
       <string>Background threads reading compressed textures from disk. 0 picks a sensible number automatically. This is waiting on the disk rather than working, so more than a couple only adds competition for the same drive.</string>
@@ -26770,7 +26770,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
-    <key>SSSqueezeManifests</key>
+    <key>SSTSqueezeManifests</key>
     <map>
       <key>Comment</key>
       <string>Remember which textures a region used and load their compressed copies from disk as you arrive, instead of waiting to be told about them. Only ever reads the local disk - it never downloads anything - so it does nothing on a region you have not been to before.</string>
@@ -26781,7 +26781,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>SSSqueezeManifestWarmMB</key>
+    <key>SSTSqueezeManifestWarmMB</key>
     <map>
       <key>Comment</key>
       <string>Most video memory the arrival warm-up may put in place before anything has asked for it. Textures nothing turns out to look at are handed back automatically after half a minute, so this is a ceiling on a temporary cost rather than on a permanent one.</string>
@@ -26792,7 +26792,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>128</integer>
     </map>
-    <key>SSSqueezeManifestWarmDiscard</key>
+    <key>SSTSqueezeManifestWarmDiscard</key>
     <map>
       <key>Comment</key>
       <string>How sharp the arrival warm-up loads textures at, where 0 is full size and each step up is half the width. 2 costs a sixteenth of the memory of full size, is already sharper than anything that could have arrived over the network in the same moment, and is sharpened the rest of the way as soon as something actually comes into view.</string>
@@ -26803,7 +26803,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>2</integer>
     </map>
-    <key>SSSqueezeSelfTest</key>
+    <key>SSTSqueezeSelfTest</key>
     <map>
       <key>Comment</key>
       <string>Debug only. Toggling this either way uploads a synthetic BC7 texture and writes the result and the video memory it accounted for to the log.</string>
@@ -26816,7 +26816,7 @@ Change of this parameter will affect the layout of buttons in notification toast
     </map>
     <!-- </SS:Nexii> -->
     <!-- <SS:PBRControls> PBR toggle controls and smart classic fallback -->
-    <key>SSPBREnabled</key>
+    <key>SSTPBREnabled</key>
     <map>
       <key>Comment</key>
       <string>Master toggle for all Physically Based Rendering (PBR) features. When unchecked, all PBR systems are disabled and the viewer operates in Classic ALM mode.</string>
@@ -26827,7 +26827,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>SSPBRMaterialsEnabled</key>
+    <key>SSTPBRMaterialsEnabled</key>
     <map>
       <key>Comment</key>
       <string>Enable rendering modern glTF PBR metallic-roughness materials on objects and avatars. When unchecked, objects render using lightweight Blinn-Phong textures.</string>
@@ -26838,7 +26838,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>SSPBRSmartFallback</key>
+    <key>SSTPBRSmartFallback</key>
     <map>
       <key>Comment</key>
       <string>When PBR materials are disabled, automatically extract the base color and normal textures from the glTF material if legacy diffuse/normal is blank, none, or default.</string>
@@ -26849,7 +26849,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>SSPBRClassicLighting</key>
+    <key>SSTPBRClassicLighting</key>
     <map>
       <key>Comment</key>
       <string>Forces pre-PBR lighting math and tone curve (classic sunlight intensity and gamma) instead of PBR HDR and tonemapping.</string>

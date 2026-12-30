@@ -3272,7 +3272,32 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
     }
 
     // force asynchronous drawable update
-    if(mDrawable.notNull())
+    //--------------------------------------------------------------------
+    // set alpha flag depending on state
+    //--------------------------------------------------------------------
+
+    if (isSelf())
+    {
+        LLViewerObject::idleUpdate(agent, time);
+
+        // trigger fidget anims
+        if (isAnyAnimationSignaled(AGENT_STAND_ANIMS, NUM_AGENT_STAND_ANIMS))
+        {
+            agent.fidget();
+        }
+    }
+    else
+    {
+        // Should override the idleUpdate stuff and leave out the angular update part.
+        LLQuaternion rotation = getRotation();
+        LLViewerObject::idleUpdate(agent, time);
+        setRotation(rotation);
+    }
+
+    // Update drawable AFTER LLViewerObject::idleUpdate() so interpolateLinearMotion()
+    // has already advanced mPositionRegion for this frame, eliminating the 1-frame
+    // packet-beat desync while preserving damped smoothing on direction changes.
+    if (mDrawable.notNull())
     {
         if (isSitting() && getParent())
         {
@@ -3295,28 +3320,6 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
         {
             gPipeline.updateMoveDampedAsync(mDrawable);
         }
-    }
-
-    //--------------------------------------------------------------------
-    // set alpha flag depending on state
-    //--------------------------------------------------------------------
-
-    if (isSelf())
-    {
-        LLViewerObject::idleUpdate(agent, time);
-
-        // trigger fidget anims
-        if (isAnyAnimationSignaled(AGENT_STAND_ANIMS, NUM_AGENT_STAND_ANIMS))
-        {
-            agent.fidget();
-        }
-    }
-    else
-    {
-        // Should override the idleUpdate stuff and leave out the angular update part.
-        LLQuaternion rotation = getRotation();
-        LLViewerObject::idleUpdate(agent, time);
-        setRotation(rotation);
     }
 
     // attach objects that were waiting for a drawable

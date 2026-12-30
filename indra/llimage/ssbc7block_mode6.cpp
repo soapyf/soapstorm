@@ -25,14 +25,14 @@
 
 namespace
 {
-    const U32 SSBC7_TEXELS = 16;
+    const U32 SSTBC7_TEXELS = 16;
 
     // The four bit interpolation weights from the BC7 specification.
-    const U8 SSBC7_WEIGHT4[16] = { 0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64 };
+    const U8 SSTBC7_WEIGHT4[16] = { 0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64 };
 
     inline U8 ssInterp(U8 e0, U8 e1, U8 w)
     {
-        const S32 t = SSBC7_WEIGHT4[w];
+        const S32 t = SSTBC7_WEIGHT4[w];
         return (U8)(((64 - t) * (S32)e0 + t * (S32)e1 + 32) >> 6);
     }
 
@@ -115,16 +115,16 @@ namespace
 
 // The scalar backend simply loops. Keeping the per-block body in its own function means the batch
 // entry point is the only thing that differs from a SIMD backend.
-static void ssBC7EncodeOneBlock(const U8* rgba_4x4, U8* out_block)
+static void sstBC7EncodeOneBlock(const U8* rgba_4x4, U8* out_block)
 {
     // Endpoints start as the two texels furthest apart in RGBA space. That is 120 comparisons for a 4x4, and it beats an axis aligned bounding box on the correlated colours that dominate real textures: a shaded surface runs diagonally through the colour cube, where a bounding box would put both endpoints off the data entirely.
     S32 t0[4], t1[4];
     S32 best_d2 = -1;
     U32 bi = 0, bj = 0;
 
-    for (U32 i = 0; i < SSBC7_TEXELS; ++i)
+    for (U32 i = 0; i < SSTBC7_TEXELS; ++i)
     {
-        for (U32 j = i + 1; j < SSBC7_TEXELS; ++j)
+        for (U32 j = i + 1; j < SSTBC7_TEXELS; ++j)
         {
             S32 d2 = 0;
             for (U32 c = 0; c < 4; ++c)
@@ -147,7 +147,7 @@ static void ssBC7EncodeOneBlock(const U8* rgba_4x4, U8* out_block)
         t1[c] = (S32)rgba_4x4[bj * 4 + c];
     }
 
-    U8 indices[SSBC7_TEXELS];
+    U8 indices[SSTBC7_TEXELS];
     U8 a0[4], a1[4];   // endpoints as they will actually decode, which is what indices must be chosen against
 
     // A uniform block needs no refinement, and running the least squares fit on it would divide by a zero spread.
@@ -164,7 +164,7 @@ static void ssBC7EncodeOneBlock(const U8* rgba_4x4, U8* out_block)
             a1[c] = ssDecode7(ssQuant7(t1[c], p1), p1);
         }
 
-        for (U32 i = 0; i < SSBC7_TEXELS; ++i)
+        for (U32 i = 0; i < SSTBC7_TEXELS; ++i)
         {
             indices[i] = ssBestIndex(&rgba_4x4[i * 4], a0, a1);
         }
@@ -174,9 +174,9 @@ static void ssBC7EncodeOneBlock(const U8* rgba_4x4, U8* out_block)
         F64 sum_tx[4] = { 0, 0, 0, 0 };
         F64 sum_ux[4] = { 0, 0, 0, 0 };
 
-        for (U32 i = 0; i < SSBC7_TEXELS; ++i)
+        for (U32 i = 0; i < SSTBC7_TEXELS; ++i)
         {
-            const F64 t = (F64)SSBC7_WEIGHT4[indices[i]] / 64.0;
+            const F64 t = (F64)SSTBC7_WEIGHT4[indices[i]] / 64.0;
             const F64 u = 1.0 - t;
             sum_tt += t * t;
             sum_uu += u * u;
@@ -217,7 +217,7 @@ static void ssBC7EncodeOneBlock(const U8* rgba_4x4, U8* out_block)
         a1[c] = ssDecode7(q1[c], p1);
     }
 
-    for (U32 i = 0; i < SSBC7_TEXELS; ++i)
+    for (U32 i = 0; i < SSTBC7_TEXELS; ++i)
     {
         indices[i] = (best_d2 == 0) ? 0 : ssBestIndex(&rgba_4x4[i * 4], a0, a1);
     }
@@ -230,7 +230,7 @@ static void ssBC7EncodeOneBlock(const U8* rgba_4x4, U8* out_block)
             const U8 tq = q0[c]; q0[c] = q1[c]; q1[c] = tq;
         }
         const U8 tp = p0; p0 = p1; p1 = tp;
-        for (U32 i = 0; i < SSBC7_TEXELS; ++i)
+        for (U32 i = 0; i < SSTBC7_TEXELS; ++i)
         {
             indices[i] = (U8)(15 - indices[i]);
         }
@@ -247,45 +247,45 @@ static void ssBC7EncodeOneBlock(const U8* rgba_4x4, U8* out_block)
     w.put((U32)p1, 1);
 
     w.put((U32)indices[0], 3);
-    for (U32 i = 1; i < SSBC7_TEXELS; ++i)
+    for (U32 i = 1; i < SSTBC7_TEXELS; ++i)
     {
         w.put((U32)indices[i], 4);
     }
 }
 
-// <SS:Nexii> Squeeze adaptive quality - the profile is accepted and ignored, because this backend implements one mode with one search and there is no dial to turn. Ignoring it is not a failure, and the version below deliberately does not move with it: a request that changed nothing must never invalidate a cache. ssBC7BackendHasQualityProfiles() is what stops newview from spending a controller on a backend with one setting.
-void ssBC7EncodeBlocksRGBA(U32 num_blocks, const U8* rgba_blocks, U8* out_blocks, SSBC7Quality)
+// <SS:Nexii> Squeeze adaptive quality - the profile is accepted and ignored, because this backend implements one mode with one search and there is no dial to turn. Ignoring it is not a failure, and the version below deliberately does not move with it: a request that changed nothing must never invalidate a cache. sstBC7BackendHasQualityProfiles() is what stops newview from spending a controller on a backend with one setting.
+void sstBC7EncodeBlocksRGBA(U32 num_blocks, const U8* rgba_blocks, U8* out_blocks, SSTBC7Quality)
 {
     for (U32 i = 0; i < num_blocks; ++i)
     {
-        ssBC7EncodeOneBlock(rgba_blocks + (size_t)i * 64, out_blocks + (size_t)i * 16);
+        sstBC7EncodeOneBlock(rgba_blocks + (size_t)i * 64, out_blocks + (size_t)i * 16);
     }
 }
 
-U32 ssBC7BlockBackendVersion()
+U32 sstBC7BlockBackendVersion()
 {
     return 2;
 }
 
-const char* ssBC7BlockBackendName()
+const char* sstBC7BlockBackendName()
 {
     return "ss-mode6-lsq";
 }
 
 // <SS:Nexii> Squeeze adaptive quality - one encoder, so every level names the same thing. Saying "mode6" three times is more honest than inventing three names for one code path.
-const char* ssBC7QualityName(SSBC7Quality)
+const char* sstBC7QualityName(SSTBC7Quality)
 {
     return "mode6";
 }
 
-bool ssBC7BackendHasQualityProfiles()
+bool sstBC7BackendHasQualityProfiles()
 {
     return false;
 }
 // </SS:Nexii>
 
 // Nothing third party is linked when this backend is the one compiled, so there is nobody to credit.
-const char* ssBC7BlockBackendAttribution()
+const char* sstBC7BlockBackendAttribution()
 {
     return NULL;
 }

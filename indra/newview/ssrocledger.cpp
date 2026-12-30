@@ -43,18 +43,18 @@
 namespace
 {
     // The blob's fixed prefix: FullID at 0 through Owner at 68..83. Every field the ledger records lives inside it and every one is unconditionally present, so recording never has to walk the variable-length tail. Derived from LLViewerObject::initObjectDataMap (llviewerobject.cpp:810-860).
-    const S32 SSROC_BLOB_PREFIX_BYTES = 84;
+    const S32 SSTROC_BLOB_PREFIX_BYTES = 84;
 
     // The wire buffer an ObjectUpdateCompressed block is copied into is a 2048-byte stack array (llviewerobjectlist.cpp:571-572) while the size handed to assignBuffer comes from getSizeFast, which is not bounded against it. Copying more than this out of a cacheFullUpdate blob would read past that array.
-    const S32 SSROC_WIRE_BLOB_MAX = 2048;
+    const S32 SSTROC_WIRE_BLOB_MAX = 2048;
 
     // Faces per object, matching MAX_TES in LLPrimitive::unpackTEMessage (llprimitive.cpp:1499).
-    const U8 SSROC_MAX_FACES = 45;
+    const U8 SSTROC_MAX_FACES = 45;
 
     // What counts as "the object did not move". Generous, because the promotion penalty for drift is a score term and a false positive only slows an object down.
-    const F32 SSROC_NEIGHBOURHOOD_M = 1.0f;
+    const F32 SSTROC_NEIGHBOURHOOD_M = 1.0f;
 
-    const U32 SSROC_SECS_PER_HOUR = 3600;
+    const U32 SSTROC_SECS_PER_HOUR = 3600;
 
     // Connected once, on the ledger's first use. Held here rather than on the class so the header does not have to pull in boost signals.
     boost::signals2::connection s_region_changed_conn;
@@ -72,7 +72,7 @@ namespace
     }
 }
 
-SSROCBlobFacts::SSROCBlobFacts()
+SSTROCBlobFacts::SSTROCBlobFacts()
 :   mLocalID(0),
     mCRC(0),
     mSpecialCode(0),
@@ -88,9 +88,9 @@ SSROCBlobFacts::SSROCBlobFacts()
 // Blob reading
 // ---------------------------------------------------------------------------
 
-bool ssROCParseBlob(const U8* blob, S32 len, SSROCBlobFacts& out)
+bool sstROCParseBlob(const U8* blob, S32 len, SSTROCBlobFacts& out)
 {
-    if (!blob || len < SSROC_BLOB_PREFIX_BYTES) return false;
+    if (!blob || len < SSTROC_BLOB_PREFIX_BYTES) return false;
 
     // Every static unpacker shifts from the buffer base and resets afterwards (llviewerobject.cpp:863-892), so these are order-independent and leave the packer in a defined state. Only the literal keys from initObjectDataMap are ever passed: sObjectDataMap is a std::map indexed with operator[], so an unknown name would silently insert itself at offset 0 and report the FullID's first bytes as the answer.
     LLDataPackerBinaryBuffer dp(const_cast<U8*>(blob), len);
@@ -118,10 +118,10 @@ bool ssROCParseBlob(const U8* blob, S32 len, SSROCBlobFacts& out)
     return out.mFullID.notNull();
 }
 
-bool ssROCIsDisqualified(const SSROCBlobFacts& facts, U32 update_flags, S32 blob_len)
+bool sstROCIsDisqualified(const SSTROCBlobFacts& facts, U32 update_flags, S32 blob_len)
 {
     // A blob the stock cache itself could not hold can never be rezzed back, so it is not a candidate at any score.
-    if (blob_len <= 0 || blob_len > (S32)SSROC_MAX_DP_SIZE) return true;
+    if (blob_len <= 0 || blob_len > (S32)SSTROC_MAX_DP_SIZE) return true;
 
     if (facts.mPCode == LL_PCODE_LEGACY_AVATAR) return true;
 
@@ -137,10 +137,10 @@ bool ssROCIsDisqualified(const SSROCBlobFacts& facts, U32 update_flags, S32 blob
 // Mirrors the compressed unpack order in llviewerobject.cpp:1976-2088 exactly and stops at the extra-parameter block.
 //
 // Diffuse TextureEntry mining is deliberately NOT done here. Reaching the TE block means consuming the volume params first, and LLPrimitive::unpackTEMessage reads getNumTEs() to decide how many faces to parse (llprimitive.cpp:1553) - which is zero on a bare LLPrimitive, so it would harvest nothing without constructing a real volume. It also holds a function-local static (llprimitive.cpp:1502) and so is main-thread-only. The BC7 manifest consumer does not exist until Phase 4, so the risk is not worth taking yet.
-void ssROCMineAssets(const std::vector<U8>& blob, std::vector<LLUUID>& out)
+void sstROCMineAssets(const std::vector<U8>& blob, std::vector<LLUUID>& out)
 {
-    if (blob.size() < (size_t)SSROC_BLOB_PREFIX_BYTES) return;
-    if (blob.size() > (size_t)SSROC_MAX_DP_SIZE) return;
+    if (blob.size() < (size_t)SSTROC_BLOB_PREFIX_BYTES) return;
+    if (blob.size() > (size_t)SSTROC_MAX_DP_SIZE) return;
 
     // LLDataPackerBinaryBuffer::unpackString calls strlen() BEFORE its own bounds check (lldatapacker.cpp:258), so an unterminated tail would read past the vector. Walking a padded copy means the worst case runs into our own zeroes.
     std::vector<U8> scratch(blob.size() + 8, 0);
@@ -151,7 +151,7 @@ void ssROCMineAssets(const std::vector<U8>& blob, std::vector<LLUUID>& out)
     U32 special = 0;
     LLViewerObject::unpackU32(&dp, special, "SpecialCode");
 
-    dp.shift(SSROC_BLOB_PREFIX_BYTES);
+    dp.shift(SSTROC_BLOB_PREFIX_BYTES);
 
     LLVector3   v3;
     U32         u32 = 0;
@@ -227,7 +227,7 @@ void ssROCMineAssets(const std::vector<U8>& blob, std::vector<LLUUID>& out)
             LLRenderMaterialParams p;
             if (p.unpack(pdp))
             {
-                for (U8 te = 0; te < SSROC_MAX_FACES; ++te)
+                for (U8 te = 0; te < SSTROC_MAX_FACES; ++te)
                 {
                     const LLUUID& id = p.getMaterial(te);
                     if (id.notNull()) out.push_back(id);
@@ -245,48 +245,48 @@ void ssROCMineAssets(const std::vector<U8>& blob, std::vector<LLUUID>& out)
 // Stage A hooks
 // ---------------------------------------------------------------------------
 
-void ssROCNoteCacheUpdate(LLViewerRegion* regionp, U32 local_id, U32 crc, U32 flags, LLDataPackerBinaryBuffer& dp)
+void sstROCNoteCacheUpdate(LLViewerRegion* regionp, U32 local_id, U32 crc, U32 flags, LLDataPackerBinaryBuffer& dp)
 {
     // <SS:Nexii/> ROC Phase 1.5, above the enabled gate for the same reason as the probe hook. A full update is the simulator declining to use the cache at all, which is the comparison the probe count is only meaningful against.
-    ssROCProbeNoteFullUpdate(regionp);
+    sstROCProbeNoteFullUpdate(regionp);
 
-    if (!regionp || !SSROCStore::enabled()) return;
+    if (!regionp || !SSTROCStore::enabled()) return;
 
     // The blob must be copied here, not pointed at: dp's buffer is a stack array in the caller and is gone the moment the message loop advances.
-    const S32 len = llmin(dp.getBufferSize(), SSROC_WIRE_BLOB_MAX);
+    const S32 len = llmin(dp.getBufferSize(), SSTROC_WIRE_BLOB_MAX);
 
     // Reconciliation FIRST, and independent of the ledger: this is the simulator's word about an object, and the ghost standing in for it has to stand down whether or not a ledger exists to record the sighting.
-    if (SSROCGhostMgr::instanceExists())
+    if (SSTROCGhostMgr::instanceExists())
     {
-        SSROCGhostMgr::instance().noteSimUpdate(regionp, local_id, crc, flags, dp.getBuffer(), len);
+        SSTROCGhostMgr::instance().noteSimUpdate(regionp, local_id, crc, flags, dp.getBuffer(), len);
     }
 
-    if (!SSROCLedger::instanceExists()) return;
-    SSROCLedger::instance().noteSighting(regionp, local_id, crc, flags, dp.getBuffer(), len);
+    if (!SSTROCLedger::instanceExists()) return;
+    SSTROCLedger::instance().noteSighting(regionp, local_id, crc, flags, dp.getBuffer(), len);
 }
 
-void ssROCNoteCacheProbe(LLViewerRegion* regionp, U32 local_id, U32 crc, U32 flags, LLVOCacheEntry* entry)
+void sstROCNoteCacheProbe(LLViewerRegion* regionp, U32 local_id, U32 crc, U32 flags, LLVOCacheEntry* entry)
 {
-    if (!regionp || !entry || !SSROCStore::enabled()) return;
+    if (!regionp || !entry || !SSTROCStore::enabled()) return;
 
     // An ObjectUpdateCached probe carries no blob at all, so the entry's own .slc copy is the only description available. It is copied rather than referenced because LLVOCacheEntry::updateEntry frees and reallocates it, and clearVOCacheFromMemory can drop the whole map while the agent is still standing in the region.
     LLDataPackerBinaryBuffer* edp = entry->getDP();
     if (!edp) return;
 
-    if (SSROCGhostMgr::instanceExists())
+    if (SSTROCGhostMgr::instanceExists())
     {
-        SSROCGhostMgr::instance().noteSimUpdate(regionp, local_id, crc, flags, edp->getBuffer(), edp->getBufferSize());
+        SSTROCGhostMgr::instance().noteSimUpdate(regionp, local_id, crc, flags, edp->getBuffer(), edp->getBufferSize());
     }
 
-    if (!SSROCLedger::instanceExists()) return;
-    SSROCLedger::instance().noteSighting(regionp, local_id, crc, flags, edp->getBuffer(), edp->getBufferSize());
+    if (!SSTROCLedger::instanceExists()) return;
+    SSTROCLedger::instance().noteSighting(regionp, local_id, crc, flags, edp->getBuffer(), edp->getBufferSize());
 }
 
 // ---------------------------------------------------------------------------
-// SSROCLedger
+// SSTROCLedger
 // ---------------------------------------------------------------------------
 
-SSROCLedger::RegionState::RegionState()
+SSTROCLedger::RegionState::RegionState()
 :   mHandle(0),
     mSandbox(false),
     mSandboxParcelName(false),
@@ -305,22 +305,22 @@ SSROCLedger::RegionState::RegionState()
 {
 }
 
-SSROCLedger::SSROCLedger()
+SSTROCLedger::SSTROCLedger()
 :   mDwellHandle(0),
     mDwellStart(0.0),
     mDwellHooked(false)
 {
 }
 
-SSROCLedger::~SSROCLedger()
+SSTROCLedger::~SSTROCLedger()
 {
 }
 
-void SSROCLedger::shutdown()
+void SSTROCLedger::shutdown()
 {
     if (mMetrics.mSightings || mMetrics.mRecordsCreated)
     {
-        LL_INFOS("SSROC") << metricsString() << LL_ENDL;
+        LL_INFOS("SSTROC") << metricsString() << LL_ENDL;
     }
 
     s_region_changed_conn.disconnect();
@@ -332,23 +332,23 @@ void SSROCLedger::shutdown()
     mOwnerClass.clear();
 }
 
-SSROCLedger::RegionState* SSROCLedger::stateFor(U64 handle)
+SSTROCLedger::RegionState* SSTROCLedger::stateFor(U64 handle)
 {
     auto it = mRegions.find(handle);
     return (it == mRegions.end()) ? NULL : &it->second;
 }
 
-void SSROCLedger::onRegionAdded(LLViewerRegion* regionp)
+void SSTROCLedger::onRegionAdded(LLViewerRegion* regionp)
 {
-    if (!regionp || !SSROCStore::enabled()) return;
+    if (!regionp || !SSTROCStore::enabled()) return;
 
     if (!mDwellHooked)
     {
         // Dwell means seconds the AGENT was present, not seconds the circuit was up. Neighbour regions are loaded for a whole session and never occupied, so accumulating from region-add would credit them with hours the user never spent there. LLViewerRegion::mRegionTimer is no use either: it is private, and it resets on every re-received RegionHandshake (llviewerregion.cpp:3464).
         s_region_changed_conn = gAgent.addRegionChangedCallback(
-            []() { if (SSROCLedger::instanceExists()) SSROCLedger::instance().onAgentRegionChanged(); });
+            []() { if (SSTROCLedger::instanceExists()) SSTROCLedger::instance().onAgentRegionChanged(); });
         s_parcel_changed_conn = gAgent.addParcelChangedCallback(
-            []() { if (SSROCLedger::instanceExists()) SSROCLedger::instance().onAgentParcelChanged(); });
+            []() { if (SSTROCLedger::instanceExists()) SSTROCLedger::instance().onAgentParcelChanged(); });
         mDwellHooked = true;
 
         // The agent is normally already standing somewhere by the time the first region is added, and setRegion for that region has already fired.
@@ -369,9 +369,9 @@ void SSROCLedger::onRegionAdded(LLViewerRegion* regionp)
     ++mMetrics.mRegionsTracked;
 }
 
-void SSROCLedger::onRegionFileLoaded(U64 handle, SSROCFilePtr file)
+void SSTROCLedger::onRegionFileLoaded(U64 handle, SSTROCFilePtr file)
 {
-    if (!SSROCStore::enabled()) return;
+    if (!SSTROCStore::enabled()) return;
 
     RegionState* rs = stateFor(handle);
     if (!rs) return;
@@ -400,13 +400,13 @@ void SSROCLedger::onRegionFileLoaded(U64 handle, SSROCFilePtr file)
     }
 
     // <SS:Nexii/> The shared object cache is primed with what this region answered on previous visits, before a single sighting is recorded, so the select probe never asks again about an object already answered for. FullID-keyed and epoch-independent, so unlike the local ids below these need no staleness pass.
-    for (const auto& pair : file->mGroups) ssObjectFactsSeedGroup(handle, pair.first, pair.second);
+    for (const auto& pair : file->mGroups) sstObjectFactsSeedGroup(handle, pair.first, pair.second);
 
     // The id epoch the records on disk were written under, latched only once the file has been accepted as this region's. Kept beside the live one rather than compared here, because the handshake may not have arrived yet.
     rs->mFileCacheID = file->mLastCacheID;
 
     // Records created before the disk read landed keep whatever this visit already learned; everything else is adopted from disk. Merging by FullID rather than replacing is what makes the race harmless in both directions.
-    for (const SSROCRecord& disk_rec : file->mRecords)
+    for (const SSTROCRecord& disk_rec : file->mRecords)
     {
         if (disk_rec.mFullID.isNull()) continue;
 
@@ -424,7 +424,7 @@ void SSROCLedger::onRegionFileLoaded(U64 handle, SSROCFilePtr file)
         else
         {
             // Already sighted this visit. Take the cross-session ledger from disk, keep this visit's fresh description.
-            SSROCRecord& live_rec = rs->mRecords[found->second];
+            SSTROCRecord& live_rec = rs->mRecords[found->second];
             const U32   live_flags  = live_rec.mRecordFlags;
             const bool  live_noted  = rs->mLive[found->second].mNoted != 0;
 
@@ -445,7 +445,7 @@ void SSROCLedger::onRegionFileLoaded(U64 handle, SSROCFilePtr file)
             live_rec.mPos         = keep_pos;
             live_rec.mScale       = keep_scale;
             if (keep_owner.notNull()) live_rec.mOwnerID = keep_owner;
-            live_rec.mRecordFlags = disk_rec.mRecordFlags | (live_flags & (SSROC_REC_DIRTY | SSROC_REC_DISQUALIFIED | SSROC_REC_IS_CHILD | SSROC_REC_OWNER_PUBLIC_WORKS));
+            live_rec.mRecordFlags = disk_rec.mRecordFlags | (live_flags & (SSTROC_REC_DIRTY | SSTROC_REC_DISQUALIFIED | SSTROC_REC_IS_CHILD | SSTROC_REC_OWNER_PUBLIC_WORKS));
 
             if (live_noted)
             {
@@ -455,22 +455,22 @@ void SSROCLedger::onRegionFileLoaded(U64 handle, SSROCFilePtr file)
                 live_rec.mSessionsSeen = ssBumpU16(live_rec.mSessionsSeen);
 
                 // And the id this visit's sighting brought with it is the simulator's own, so a stale mark carried in from disk is answered by the very sighting that landed before the read did.
-                live_rec.mRecordFlags |=  SSROC_REC_ID_CURRENT;
-                live_rec.mRecordFlags &= ~SSROC_REC_ID_STALE;
+                live_rec.mRecordFlags |=  SSTROC_REC_ID_CURRENT;
+                live_rec.mRecordFlags &= ~SSTROC_REC_ID_STALE;
             }
         }
     }
 
-    LL_DEBUGS("SSROC") << "Ledger seeded for region " << handle << " with " << file->mRecords.size()
+    LL_DEBUGS("SSTROC") << "Ledger seeded for region " << handle << " with " << file->mRecords.size()
                        << " records from disk, " << rs->mRecords.size() << " live" << LL_ENDL;
 
     // The records the epoch decision is about have only just arrived, so this is the second of the two arrival orders.
     applyIDEpoch(*rs);
 }
 
-void SSROCLedger::onRegionHandshake(LLViewerRegion* regionp, const LLUUID& cache_id)
+void SSTROCLedger::onRegionHandshake(LLViewerRegion* regionp, const LLUUID& cache_id)
 {
-    if (!regionp || !SSROCStore::enabled()) return;
+    if (!regionp || !SSTROCStore::enabled()) return;
 
     RegionState* rs = stateFor(regionp->getHandle());
     if (!rs) return;
@@ -481,7 +481,7 @@ void SSROCLedger::onRegionHandshake(LLViewerRegion* regionp, const LLUUID& cache
     applyIDEpoch(*rs);
 }
 
-void SSROCLedger::applyIDEpoch(RegionState& rs)
+void SSTROCLedger::applyIDEpoch(RegionState& rs)
 {
     // Both facts are needed and they race in both directions, so this is driven from whichever arrives second. Until then nothing is decided, which is the safe direction: an undecided record is simply not yet marked, and the marking is what the NEXT visit reads.
     if (rs.mEpochApplied || !rs.mHaveHandshake || !rs.mLoadResolved) return;
@@ -499,28 +499,28 @@ void SSROCLedger::applyIDEpoch(RegionState& rs)
     {
         if (rs.mLive[i].mNoted)
         {
-            rs.mRecords[i].mRecordFlags |=  SSROC_REC_ID_CURRENT;
-            rs.mRecords[i].mRecordFlags &= ~SSROC_REC_ID_STALE;
+            rs.mRecords[i].mRecordFlags |=  SSTROC_REC_ID_CURRENT;
+            rs.mRecords[i].mRecordFlags &= ~SSTROC_REC_ID_STALE;
             continue;
         }
 
-        if (rs.mRecords[i].mRecordFlags & SSROC_REC_ID_STALE) continue;
+        if (rs.mRecords[i].mRecordFlags & SSTROC_REC_ID_STALE) continue;
 
-        rs.mRecords[i].mRecordFlags &= ~SSROC_REC_ID_CURRENT;
-        rs.mRecords[i].mRecordFlags |=  SSROC_REC_ID_STALE;
+        rs.mRecords[i].mRecordFlags &= ~SSTROC_REC_ID_CURRENT;
+        rs.mRecords[i].mRecordFlags |=  SSTROC_REC_ID_STALE;
         ++rs.mStaleMarked;
     }
 
     if (rs.mStaleMarked)
     {
-        LL_INFOS("SSROC") << "Region " << rs.mHandle << ": the simulator's cache id is " << rs.mCacheID
+        LL_INFOS("SSTROC") << "Region " << rs.mHandle << ": the simulator's cache id is " << rs.mCacheID
                           << " but this region's records were stored under " << rs.mFileCacheID
                           << ", so " << rs.mStaleMarked << " of " << n
                           << " stored local ids now name different objects and will not be painted until the simulator mentions them again" << LL_ENDL;
     }
 }
 
-void SSROCLedger::onAgentRegionChanged()
+void SSTROCLedger::onAgentRegionChanged()
 {
     LLViewerRegion* regionp = gAgent.getRegion();
     const U64 handle = regionp ? regionp->getHandle() : 0;
@@ -537,9 +537,9 @@ void SSROCLedger::onAgentRegionChanged()
     onAgentParcelChanged();
 }
 
-void SSROCLedger::onAgentParcelChanged()
+void SSTROCLedger::onAgentParcelChanged()
 {
-    if (!SSROCStore::enabled()) return;
+    if (!SSTROCStore::enabled()) return;
 
     LLViewerRegion* regionp = gAgent.getRegion();
     if (!regionp) return;
@@ -552,15 +552,15 @@ void SSROCLedger::onAgentParcelChanged()
     if (!parcel) return;
 
     // A parcel named "sandbox" is a heuristic, not a fact, so it never skips recording - it only denies the structural immunity credit, which drops those objects onto the conservative distinct-days path. In Phase 2a objects are not attributed to parcels yet, so this is applied region-wide: it is only ever raised by a parcel the agent actually stood on, and denying too much costs patience rather than correctness.
-    if (ssROCParcelNameDeniesImmunity(parcel->getName()))
+    if (sstROCParcelNameDeniesImmunity(parcel->getName()))
     {
         rs->mSandboxParcelName = true;
-        LL_INFOS("SSROC") << "Region " << rs->mHandle << ": parcel \"" << parcel->getName()
+        LL_INFOS("SSTROC") << "Region " << rs->mHandle << ": parcel \"" << parcel->getName()
                           << "\" denies the auto-return immunity credit for this visit" << LL_ENDL;
     }
 }
 
-void SSROCLedger::flushDwell()
+void SSTROCLedger::flushDwell()
 {
     if (!mDwellHandle) return;
 
@@ -581,12 +581,12 @@ void SSROCLedger::flushDwell()
 // Recording
 // ---------------------------------------------------------------------------
 
-U32 SSROCLedger::addRecord(RegionState& rs, const SSROCBlobFacts& facts, U32 flags, const U8* blob, S32 blob_len)
+U32 SSTROCLedger::addRecord(RegionState& rs, const SSTROCBlobFacts& facts, U32 flags, const U8* blob, S32 blob_len)
 {
     const U32 index = (U32)rs.mRecords.size();
 
-    rs.mRecords.push_back(SSROCRecord());
-    SSROCRecord& rec = rs.mRecords.back();
+    rs.mRecords.push_back(SSTROCRecord());
+    SSTROCRecord& rec = rs.mRecords.back();
 
     rec.mFullID      = facts.mFullID;
     rec.mOwnerID     = facts.mOwnerID;
@@ -596,23 +596,23 @@ U32 SSROCLedger::addRecord(RegionState& rs, const SSROCBlobFacts& facts, U32 fla
     rec.mPos         = facts.mPos;
     rec.mScale       = facts.mScale;
 
-    if (blob && blob_len > 0 && blob_len <= (S32)SSROC_MAX_DP_SIZE)
+    if (blob && blob_len > 0 && blob_len <= (S32)SSTROC_MAX_DP_SIZE)
     {
         rec.mDP.assign(blob, blob + blob_len);
     }
 
     if (facts.mParentLocalID != 0)
     {
-        rec.mRecordFlags |= SSROC_REC_IS_CHILD;
+        rec.mRecordFlags |= SSTROC_REC_IS_CHILD;
     }
-    if (ssROCIsDisqualified(facts, flags, (S32)rec.mDP.size()))
+    if (sstROCIsDisqualified(facts, flags, (S32)rec.mDP.size()))
     {
-        rec.mRecordFlags |= SSROC_REC_DISQUALIFIED;
+        rec.mRecordFlags |= SSTROC_REC_DISQUALIFIED;
     }
-    rec.mRecordFlags |= SSROC_REC_DIRTY;
+    rec.mRecordFlags |= SSTROC_REC_DIRTY;
 
     // The id came straight off the wire under the CacheID in force right now, which is the strongest possible statement that it is current.
-    rec.mRecordFlags |= SSROC_REC_ID_CURRENT;
+    rec.mRecordFlags |= SSTROC_REC_ID_CURRENT;
 
     RegionState::Live live;
     live.mParentLocalID = facts.mParentLocalID;
@@ -627,9 +627,9 @@ U32 SSROCLedger::addRecord(RegionState& rs, const SSROCBlobFacts& facts, U32 fla
     return index;
 }
 
-void SSROCLedger::confirmRecord(RegionState& rs, U32 index, U32 local_id, U32 crc, U32 flags, U64 now)
+void SSTROCLedger::confirmRecord(RegionState& rs, U32 index, U32 local_id, U32 crc, U32 flags, U64 now)
 {
-    SSROCRecord& rec = rs.mRecords[index];
+    SSTROCRecord& rec = rs.mRecords[index];
 
     rec.mLastLocalID = local_id;
     rec.mUpdateFlags = flags;
@@ -637,13 +637,13 @@ void SSROCLedger::confirmRecord(RegionState& rs, U32 index, U32 local_id, U32 cr
     rec.mConfirmCount = ssBumpU16(rec.mConfirmCount);
 
     // Re-keyed by the simulator's own stream, so whatever epoch the stored id used to belong to no longer matters - this is the one thing that can rescue a record written off after a restart, and it is why a stale mark is a deferral rather than a death sentence.
-    rec.mRecordFlags |=  SSROC_REC_ID_CURRENT;
-    rec.mRecordFlags &= ~SSROC_REC_ID_STALE;
+    rec.mRecordFlags |=  SSTROC_REC_ID_CURRENT;
+    rec.mRecordFlags &= ~SSTROC_REC_ID_STALE;
 
     // Flags are live and can change between visits, so the hard gate is re-evaluated rather than latched. Nothing ever clears it: an object that was physical once is not trusted to have stopped.
     if (flags & (FLAGS_USE_PHYSICS | FLAGS_CHARACTER | FLAGS_TEMPORARY_ON_REZ))
     {
-        rec.mRecordFlags |= SSROC_REC_DISQUALIFIED;
+        rec.mRecordFlags |= SSTROC_REC_DISQUALIFIED;
     }
 
     if (!rs.mLive[index].mNoted)
@@ -662,35 +662,35 @@ void SSROCLedger::confirmRecord(RegionState& rs, U32 index, U32 local_id, U32 cr
     }
 }
 
-U32 SSROCLedger::seedObjectCache(U64 handle, U32 max_seed, const std::function<bool(const SSROCRecord&)>& sink, SSROCSeedStats& stats, U8& outcome)
+U32 SSTROCLedger::seedObjectCache(U64 handle, U32 max_seed, const std::function<bool(const SSTROCRecord&)>& sink, SSTROCSeedStats& stats, U8& outcome)
 {
-    outcome = SSROC_BACK_DISABLED;
-    if (!SSROCStore::enabled() || !sink) return 0;
+    outcome = SSTROC_BACK_DISABLED;
+    if (!SSTROCStore::enabled() || !sink) return 0;
 
     RegionState* rsp = stateFor(handle);
-    if (!rsp)                { outcome = SSROC_BACK_NOT_TRACKED;     return 0; }
+    if (!rsp)                { outcome = SSTROC_BACK_NOT_TRACKED;     return 0; }
 
     RegionState& rs = *rsp;
 
     // A sandbox region records nothing, so there is nothing to fill from and the stock path has to serve it. Withholding a cache from a sandbox would not make the viewer safer, it would make it ask the simulator for every object on every visit.
-    if (rs.mSandbox)         { outcome = SSROC_BACK_SANDBOX;         return 0; }
-    if (!rs.mHaveHandshake)  { outcome = SSROC_BACK_NO_HANDSHAKE;    return 0; }
-    if (!rs.mLoadResolved)   { outcome = SSROC_BACK_LOAD_UNRESOLVED; return 0; }
-    if (!rs.mEpochApplied)   { outcome = SSROC_BACK_EPOCH_UNDECIDED; return 0; }
-    if (rs.mRecords.empty()) { outcome = SSROC_BACK_NO_RECORDS;      return 0; }
+    if (rs.mSandbox)         { outcome = SSTROC_BACK_SANDBOX;         return 0; }
+    if (!rs.mHaveHandshake)  { outcome = SSTROC_BACK_NO_HANDSHAKE;    return 0; }
+    if (!rs.mLoadResolved)   { outcome = SSTROC_BACK_LOAD_UNRESOLVED; return 0; }
+    if (!rs.mEpochApplied)   { outcome = SSTROC_BACK_EPOCH_UNDECIDED; return 0; }
+    if (rs.mRecords.empty()) { outcome = SSTROC_BACK_NO_RECORDS;      return 0; }
 
     // Both ids are reported by the caller rather than folded into one boolean, because "the simulator restarted" and "the visit that wrote this file never saw a handshake" are materially different situations that used to print identically on the ghost path and cost this project several sessions of misdiagnosis.
     const bool same_epoch = rs.mFileCacheID.notNull() && rs.mCacheID.notNull() && rs.mFileCacheID == rs.mCacheID;
     if (!same_epoch)
     {
-        outcome = rs.mFileCacheID.isNull() ? SSROC_BACK_EPOCH_UNKNOWN : SSROC_BACK_CACHEID_CHANGED;
+        outcome = rs.mFileCacheID.isNull() ? SSTROC_BACK_EPOCH_UNKNOWN : SSTROC_BACK_CACHEID_CHANGED;
         return 0;
     }
 
     std::vector<U32> plan;
-    ssROCBuildSeedPlan(rs.mRecords, same_epoch, max_seed, plan, stats);
+    sstROCBuildSeedPlan(rs.mRecords, same_epoch, max_seed, plan, stats);
 
-    if (plan.empty())        { outcome = SSROC_BACK_PLAN_EMPTY;      return 0; }
+    if (plan.empty())        { outcome = SSTROC_BACK_PLAN_EMPTY;      return 0; }
 
     U32 seeded = 0;
     for (U32 index : plan)
@@ -699,11 +699,11 @@ U32 SSROCLedger::seedObjectCache(U64 handle, U32 max_seed, const std::function<b
         if (sink(rs.mRecords[index])) ++seeded;
     }
 
-    outcome = SSROC_BACK_SEEDED;
+    outcome = SSTROC_BACK_SEEDED;
     return seeded;
 }
 
-void SSROCLedger::noteSighting(LLViewerRegion* regionp, U32 local_id, U32 crc, U32 flags, const U8* blob, S32 blob_len)
+void SSTROCLedger::noteSighting(LLViewerRegion* regionp, U32 local_id, U32 crc, U32 flags, const U8* blob, S32 blob_len)
 {
     RegionState* rsp = stateFor(regionp->getHandle());
     if (!rsp) return;
@@ -717,7 +717,7 @@ void SSROCLedger::noteSighting(LLViewerRegion* regionp, U32 local_id, U32 crc, U
         {
             rs.mSandbox = true;
             ++mMetrics.mRegionsSandbox;
-            LL_INFOS("SSROC") << "Region " << rs.mHandle << " is a sandbox - recording nothing" << LL_ENDL;
+            LL_INFOS("SSTROC") << "Region " << rs.mHandle << " is a sandbox - recording nothing" << LL_ENDL;
         }
         return;
     }
@@ -730,7 +730,7 @@ void SSROCLedger::noteSighting(LLViewerRegion* regionp, U32 local_id, U32 crc, U
     auto bound = rs.mByLocalID.find(local_id);
     if (bound != rs.mByLocalID.end())
     {
-        SSROCRecord& rec = rs.mRecords[bound->second];
+        SSTROCRecord& rec = rs.mRecords[bound->second];
         if (rec.mCRC == crc)
         {
             confirmRecord(rs, bound->second, local_id, crc, flags, now);
@@ -738,8 +738,8 @@ void SSROCLedger::noteSighting(LLViewerRegion* regionp, U32 local_id, U32 crc, U
         }
     }
 
-    SSROCBlobFacts facts;
-    if (!ssROCParseBlob(blob, blob_len, facts))
+    SSTROCBlobFacts facts;
+    if (!sstROCParseBlob(blob, blob_len, facts))
     {
         // No usable description, so there is nothing to key a FullID-addressed record on. Counted rather than guessed at.
         ++rs.mNoBlob;
@@ -750,29 +750,29 @@ void SSROCLedger::noteSighting(LLViewerRegion* regionp, U32 local_id, U32 crc, U
     // <SS:Nexii/> Stage B: the parcel under this object is a candidate for the throttled immunity probe. Roots only - a child's Pos is parent-relative (llvocache.cpp:701-706) and would file most of a linkset at the region origin. O(1), and it returns on one indexed byte for every sighting after the first in a given parcel, which is nearly all of them.
     if (facts.mParentLocalID == 0)
     {
-        ssParcelFactsRequest(regionp, facts.mPos);
+        sstParcelFactsRequest(regionp, facts.mPos);
 
         // Skip physical, temporary, character, or moving objects: ROC never promotes them and probes should not touch live dynamic objects.
         LLViewerObject* live_obj = gObjectList.findObject(facts.mFullID);
-        const bool skip_facts_probe = ssROCIsDisqualified(facts, flags, blob_len) ||
-                                      (live_obj && ssObjectFactsShouldSkip(live_obj));
+        const bool skip_facts_probe = sstROCIsDisqualified(facts, flags, blob_len) ||
+                                      (live_obj && sstObjectFactsShouldSkip(live_obj));
 
         // The withdrawal filter is built only where a request would actually be queued. It captures three values and therefore costs a heap allocation, and this path runs thousands of times a second - paying for a functor that the very next line would discard is exactly the kind of cost that does not show up in a profile as itself.
-        if (!skip_facts_probe && ssObjectFactsWouldQueue(rs.mHandle, facts.mFullID))
+        if (!skip_facts_probe && sstObjectFactsWouldQueue(rs.mHandle, facts.mFullID))
         {
             const U64       want_handle = rs.mHandle;
             const LLVector3 want_pos    = facts.mPos;
             const LLUUID    want_owner  = facts.mOwnerID;
 
-            ssObjectFactsRequest(regionp, facts.mLocalID, facts.mFullID, false,
+            sstObjectFactsRequest(regionp, facts.mLocalID, facts.mFullID, false,
                 [want_handle, want_pos, want_owner]() -> bool
                 {
                     LLViewerRegion* live = LLWorld::instanceExists() ? LLWorld::getInstance()->getRegionFromHandle(want_handle) : NULL;
                     if (!live) return false;
 
                     // No parcel answer yet, so ask anyway: the answer keeps, and asking now costs one message where asking after the parcel lands costs the same message plus a visit's delay.
-                    SSParcelFacts parcel;
-                    if (!ssParcelFactsGet(live, want_pos, parcel)) return true;
+                    SSTParcelFacts parcel;
+                    if (!sstParcelFactsGet(live, want_pos, parcel)) return true;
 
                     // Two refusals, both free, and together they take most of a typical region off the wire. The parcel is set to no group, so the set-to-group bucket is empty by construction and no answer could match it; or the object's owner IS the parcel owner, so it is already immune by a leg that cost nothing.
                     if (parcel.mGroupID.isNull()) return false;
@@ -793,7 +793,7 @@ void SSROCLedger::noteSighting(LLViewerRegion* regionp, U32 local_id, U32 crc, U
     else
     {
         index = known->second;
-        SSROCRecord& rec = rs.mRecords[index];
+        SSTROCRecord& rec = rs.mRecords[index];
 
         // The stored local id is refreshed on every sighting while the blob is only replaced here, so an object whose id moved but whose CRC did not - the ordinary case for the first sighting of a record after a simulator restart - would otherwise keep a blob naming the id it had in the previous epoch. That disagreement is harmless while the blob is only ever rezzed, and is not harmless once the same record answers the simulator's cache probes, so the two are kept in lockstep at the one place that can do it.
         if (rec.mCRC != crc || rec.mDP.empty() || rec.mLastLocalID != facts.mLocalID)
@@ -803,7 +803,7 @@ void SSROCLedger::noteSighting(LLViewerRegion* regionp, U32 local_id, U32 crc, U
                 rec.mCRCChangeCount = ssBumpU16(rec.mCRCChangeCount);
             }
 
-            if (blob && blob_len > 0 && blob_len <= (S32)SSROC_MAX_DP_SIZE)
+            if (blob && blob_len > 0 && blob_len <= (S32)SSTROC_MAX_DP_SIZE)
             {
                 rec.mDP.assign(blob, blob + blob_len);
             }
@@ -815,7 +815,7 @@ void SSROCLedger::noteSighting(LLViewerRegion* regionp, U32 local_id, U32 crc, U
 
             // Drift is measured against the record's own last known position, not against a per-session origin, so it survives sim restarts exactly as the FullID key does.
             const F32 radius = facts.mScale.length() * 0.5f;
-            const F32 allow  = llmax(SSROC_NEIGHBOURHOOD_M, radius * 0.25f);
+            const F32 allow  = llmax(SSTROC_NEIGHBOURHOOD_M, radius * 0.25f);
             if ((facts.mPos - rec.mPos).length() > allow)
             {
                 rec.mMoveCount = ssBumpU16(rec.mMoveCount);
@@ -823,10 +823,10 @@ void SSROCLedger::noteSighting(LLViewerRegion* regionp, U32 local_id, U32 crc, U
 
             rec.mPos   = facts.mPos;
             rec.mScale = facts.mScale;
-            rec.mRecordFlags |= SSROC_REC_DIRTY;
+            rec.mRecordFlags |= SSTROC_REC_DIRTY;
 
-            if (facts.mParentLocalID != 0) rec.mRecordFlags |= SSROC_REC_IS_CHILD;
-            if (ssROCIsDisqualified(facts, flags, (S32)rec.mDP.size())) rec.mRecordFlags |= SSROC_REC_DISQUALIFIED;
+            if (facts.mParentLocalID != 0) rec.mRecordFlags |= SSTROC_REC_IS_CHILD;
+            if (sstROCIsDisqualified(facts, flags, (S32)rec.mDP.size())) rec.mRecordFlags |= SSTROC_REC_DISQUALIFIED;
         }
 
         if (rec.mOwnerID.isNull() && facts.mOwnerID.notNull())
@@ -846,7 +846,7 @@ void SSROCLedger::noteSighting(LLViewerRegion* regionp, U32 local_id, U32 crc, U
 // Owner classification
 // ---------------------------------------------------------------------------
 
-U8 SSROCLedger::classifyOwner(RegionState& rs, const LLUUID& owner_id)
+U8 SSTROCLedger::classifyOwner(RegionState& rs, const LLUUID& owner_id)
 {
     if (owner_id.isNull()) return OWNER_UNKNOWN;
 
@@ -854,7 +854,7 @@ U8 SSROCLedger::classifyOwner(RegionState& rs, const LLUUID& owner_id)
     if (memo != mOwnerClass.end() && memo->second != OWNER_UNKNOWN) return memo->second;
 
     // LLAvatarNameCache::get is a query AND a fetch trigger: a miss inserts into its ask queue (llavatarnamecache.cpp:705-709) and its idle drains ~90 ids per HTTP batch. Distinct owners are deduped by the process-lifetime memo above, and the per-region cap bounds a cold region to a couple of batches. Priming during the visit is deliberate - by the time the exit pass reads the memo, the answers have usually arrived.
-    static LLCachedControl<U32> max_lookups(gSavedSettings, "SSROCMaxOwnerLookups", 128);
+    static LLCachedControl<U32> max_lookups(gSavedSettings, "SSTROCMaxOwnerLookups", 128);
     if (rs.mOwnerLookups >= (U32)max_lookups && memo == mOwnerClass.end()) return OWNER_UNKNOWN;
 
     LLAvatarName av_name;
@@ -872,7 +872,7 @@ U8 SSROCLedger::classifyOwner(RegionState& rs, const LLUUID& owner_id)
     // Error paths insert a temporary placeholder name, which must never be tested against - it would classify an unresolved owner as an ordinary resident permanently.
     if (!av_name.isValidName()) return OWNER_UNKNOWN;
 
-    const U8 result = ssROCOwnerIsPublicWorks(av_name.getLegacyName()) ? OWNER_PUBLIC_WORKS : OWNER_ORDINARY;
+    const U8 result = sstROCOwnerIsPublicWorks(av_name.getLegacyName()) ? OWNER_PUBLIC_WORKS : OWNER_ORDINARY;
     mOwnerClass[owner_id] = result;
     return result;
 }
@@ -881,7 +881,7 @@ U8 SSROCLedger::classifyOwner(RegionState& rs, const LLUUID& owner_id)
 // Stage D - promotion
 // ---------------------------------------------------------------------------
 
-F32 SSROCLedger::scoreRecord(const SSROCRecord& rec) const
+F32 SSTROCLedger::scoreRecord(const SSTROCRecord& rec) const
 {
     // Persistence. The bridge's rez age does not exist in Phase 2a, so the cross-visit span carries this term alone, at the 0.75 discount the design gives an inferred signal.
     const F32 persistence = llmin((F32)rec.tenureDays(), 30.f) / 30.f * 0.75f;
@@ -899,9 +899,9 @@ F32 SSROCLedger::scoreRecord(const SSROCRecord& rec) const
 
     F32 score = 0.40f * persistence + 0.25f * familiarity + 0.20f * stability + 0.15f * confirmation;
 
-    if (rec.mRecordFlags & SSROC_REC_OWNER_PUBLIC_WORKS)
+    if (rec.mRecordFlags & SSTROC_REC_OWNER_PUBLIC_WORKS)
     {
-        static LLCachedControl<F32> pw_bonus(gSavedSettings, "SSROCPublicWorksBonus", 0.25f);
+        static LLCachedControl<F32> pw_bonus(gSavedSettings, "SSTROCPublicWorksBonus", 0.25f);
         score += (F32)pw_bonus;
     }
 
@@ -912,7 +912,7 @@ F32 SSROCLedger::scoreRecord(const SSROCRecord& rec) const
     // An earlier version of this took the same signal from the ObjectLinksets capability instead, which was wrong twice over: that capability answers only for objects the agent owns or can modify - so on other people's builds, which are the entire population this cache exists for, it reported nothing - and it is only addressable for the agent's own region. What that capability does add is the CATEGORY (walkable floor versus static obstacle versus material or exclusion volume), which no update flag carries; that remains available through the shared object cache, for your own objects, and nothing here depends on it.
     if (rec.mUpdateFlags & FLAGS_AFFECTS_NAVMESH)
     {
-        static LLCachedControl<F32> navmesh_bonus(gSavedSettings, "SSROCNavmeshPermanentBonus", 0.25f);
+        static LLCachedControl<F32> navmesh_bonus(gSavedSettings, "SSTROCNavmeshPermanentBonus", 0.25f);
         score += (F32)navmesh_bonus;
     }
 
@@ -920,7 +920,7 @@ F32 SSROCLedger::scoreRecord(const SSROCRecord& rec) const
     if (rec.mUpdateFlags & FLAGS_HANDLE_TOUCH)  score -= 0.05f;
 
     // Particles (legacy 0x8 or modern 0x400), omega and attached sound all read out of the SpecialCode word already stored in the blob, so this costs one unpack rather than a walk.
-    if (rec.mDP.size() >= (size_t)SSROC_BLOB_PREFIX_BYTES)
+    if (rec.mDP.size() >= (size_t)SSTROC_BLOB_PREFIX_BYTES)
     {
         U32 special = 0;
         LLDataPackerBinaryBuffer dp(const_cast<U8*>(rec.mDP.data()), (S32)rec.mDP.size());
@@ -931,13 +931,13 @@ F32 SSROCLedger::scoreRecord(const SSROCRecord& rec) const
     return llclamp(score, 0.f, 1.f);
 }
 
-bool SSROCLedger::hasImmunity(LLViewerRegion* regionp, const RegionState& rs, const SSROCRecord& rec) const
+bool SSTROCLedger::hasImmunity(LLViewerRegion* regionp, const RegionState& rs, const SSTROCRecord& rec) const
 {
     // A parcel the agent stood on this visit was named "sandbox". The name is only a heuristic, so it never blocks recording - it denies the credit and lets real days do the work instead.
     if (rs.mSandboxParcelName) return false;
 
     // Moles build the permanent landscape of the mainland by arrangement with the estate owner, so the owner-match test - which compares against the PARCEL owner, usually Governor Linden rather than the Mole - would miss them entirely. They get the credit outright.
-    if (rec.mRecordFlags & SSROC_REC_OWNER_PUBLIC_WORKS) return true;
+    if (rec.mRecordFlags & SSTROC_REC_OWNER_PUBLIC_WORKS) return true;
 
     // Only a root has a region-local position: a child's Pos is relative to its parent (llvocache.cpp:701-706), so testing a child against a parcel would file most of a linkset at the region origin. Children ride their root's verdict instead.
     if (!rec.isRoot()) return false;
@@ -951,8 +951,8 @@ bool SSROCLedger::hasImmunity(LLViewerRegion* regionp, const RegionState& rs, co
     if (mine && overlay && overlay->isOwnedSelf(rec.mPos)) return true;
 
     // Tier 1, one metered request per DISTINCT PARCEL per visit (ssparcelfacts.cpp, shared). This is the leg that covers other people's builds, which is the entire population this cache exists for - the overlay above can only ever answer for the agent's own land. A landowner's own content cannot be auto-returned from their own parcel, and that becomes decidable the moment the parcel's owner is known.
-    SSParcelFacts parcel_facts;
-    if (ssParcelFactsGet(regionp, rec.mPos, parcel_facts))
+    SSTParcelFacts parcel_facts;
+    if (sstParcelFactsGet(regionp, rec.mPos, parcel_facts))
     {
         // Both sides must be real. A simulator that withholds the parcel owner from an agent with no rights there sends a null, and a blob whose Owner field was never populated stores a null - two nulls comparing equal would manufacture immunity for every object on every unanswered parcel, which is the one failure direction this gate must not have.
         if (rec.mOwnerID.notNull() && parcel_facts.mOwnerID.notNull() && rec.mOwnerID == parcel_facts.mOwnerID) return true;
@@ -962,8 +962,8 @@ bool SSROCLedger::hasImmunity(LLViewerRegion* regionp, const RegionState& rs, co
             && parcel_facts.mGroupID.notNull() && rec.mOwnerID == parcel_facts.mGroupID) return true;
 
         // Tier 2: the set-to-group bucket. An object's GroupID is in no cache blob and no object update - only an ObjectProperties reply carries it, which is what the shared object cache goes and gets. Both sides must be real for the same reason as above: a parcel with no group and an object with no group must not compare equal into a credit.
-        SSObjectFacts object_facts;
-        if (ssObjectFactsGet(rs.mHandle, rec.mFullID, object_facts)
+        SSTObjectFacts object_facts;
+        if (sstObjectFactsGet(rs.mHandle, rec.mFullID, object_facts)
             && object_facts.mGroupID.notNull() && parcel_facts.mGroupID.notNull()
             && object_facts.mGroupID == parcel_facts.mGroupID)
         {
@@ -976,16 +976,16 @@ bool SSROCLedger::hasImmunity(LLViewerRegion* regionp, const RegionState& rs, co
     return false;
 }
 
-void SSROCLedger::runPromotion(LLViewerRegion* regionp, RegionState& rs)
+void SSTROCLedger::runPromotion(LLViewerRegion* regionp, RegionState& rs)
 {
-    static LLCachedControl<U32> settled_secs(gSavedSettings, "SSROCSettledStaySecs", 180);
-    static LLCachedControl<F32> visit_hours(gSavedSettings, "SSROCVisitHours", 2.0f);
-    static LLCachedControl<U32> promote_visits(gSavedSettings, "SSROCPromoteVisits", 2);
-    static LLCachedControl<U32> promote_days(gSavedSettings, "SSROCPromoteDaysUnproven", 3);
-    static LLCachedControl<F32> promote_score(gSavedSettings, "SSROCPromoteScore", 0.40f);
-    static LLCachedControl<bool> require_proof(gSavedSettings, "SSROCRequireAutoReturnProof", false);
+    static LLCachedControl<U32> settled_secs(gSavedSettings, "SSTROCSettledStaySecs", 180);
+    static LLCachedControl<F32> visit_hours(gSavedSettings, "SSTROCVisitHours", 2.0f);
+    static LLCachedControl<U32> promote_visits(gSavedSettings, "SSTROCPromoteVisits", 2);
+    static LLCachedControl<U32> promote_days(gSavedSettings, "SSTROCPromoteDaysUnproven", 3);
+    static LLCachedControl<F32> promote_score(gSavedSettings, "SSTROCPromoteScore", 0.40f);
+    static LLCachedControl<bool> require_proof(gSavedSettings, "SSTROCRequireAutoReturnProof", false);
     // The SAME key the injector declares (ssrocghost.cpp), and it must carry the same fallback: two different defaults for one setting mean the promotion cap and the injection cap silently disagree on any profile where the key is missing, which is every profile written before the setting existed.
-    static LLCachedControl<U32> max_ghosts(gSavedSettings, "SSROCMaxGhostsPerRegion", 30000);
+    static LLCachedControl<U32> max_ghosts(gSavedSettings, "SSTROCMaxGhostsPerRegion", 30000);
 
     // Every threshold is pulled into a plain local first, so the comparisons below are ordinary integer and float tests rather than conversions through LLCachedControl.
     const U32    settled_need   = (U32)settled_secs;
@@ -1006,7 +1006,7 @@ void SSROCLedger::runPromotion(LLViewerRegion* regionp, RegionState& rs)
 
     const bool settled       = (llmax(rs.mVisitSecs, rs.mTrackedSecs) >= settled_need);
     const bool agent_settled = (rs.mVisitSecs >= settled_need);
-    const U32  visit_secs = (U32)llmax(1.f, (F32)visit_hours * (F32)SSROC_SECS_PER_HOUR);
+    const U32  visit_secs = (U32)llmax(1.f, (F32)visit_hours * (F32)SSTROC_SECS_PER_HOUR);
 
     const size_t n = rs.mRecords.size();
 
@@ -1016,7 +1016,7 @@ void SSROCLedger::runPromotion(LLViewerRegion* regionp, RegionState& rs)
         const U32 parent_local = rs.mLive[i].mParentLocalID;
         if (!parent_local) continue;
 
-        rs.mRecords[i].mRecordFlags |= SSROC_REC_IS_CHILD;
+        rs.mRecords[i].mRecordFlags |= SSTROC_REC_IS_CHILD;
 
         auto found = rs.mByLocalID.find(parent_local);
         if (found != rs.mByLocalID.end() && found->second != (U32)i)
@@ -1060,10 +1060,10 @@ void SSROCLedger::runPromotion(LLViewerRegion* regionp, RegionState& rs)
         }
     }
 
-    // The three hurdles, in order. Immunity is a hard gate evaluated before any score: a penalty would be fungible and could be bought back by unrelated terms, which is exactly wrong for a safety gate. The chain itself is ssROCPromoteVerdict, a pure function over the record and these thresholds, so it can be tested offline; everything that needs the live region is resolved here first.
+    // The three hurdles, in order. Immunity is a hard gate evaluated before any score: a penalty would be fungible and could be bought back by unrelated terms, which is exactly wrong for a safety gate. The chain itself is sstROCPromoteVerdict, a pure function over the record and these thresholds, so it can be tested offline; everything that needs the live region is resolved here first.
     std::vector<U32> promoted_roots;
 
-    SSROCPromoteGates gates;
+    SSTROCPromoteGates gates;
     gates.mSettled       = settled;
     gates.mProofRequired = proof_required;
     gates.mVisitSecs     = visit_secs;
@@ -1071,26 +1071,26 @@ void SSROCLedger::runPromotion(LLViewerRegion* regionp, RegionState& rs)
     gates.mDaysNeed      = days_need;
     gates.mScoreNeed     = score_need;
 
-    SSROCPromoteTally tally;
+    SSTROCPromoteTally tally;
 
     for (size_t i = 0; i < n; ++i)
     {
-        SSROCRecord& rec = rs.mRecords[i];
+        SSTROCRecord& rec = rs.mRecords[i];
 
         // The owner memo usually has an answer by now even when it did not during the visit, because the name cache batch has had the whole stay to land.
-        if (!(rec.mRecordFlags & SSROC_REC_OWNER_PUBLIC_WORKS) && rec.mOwnerID.notNull())
+        if (!(rec.mRecordFlags & SSTROC_REC_OWNER_PUBLIC_WORKS) && rec.mOwnerID.notNull())
         {
             auto memo = mOwnerClass.find(rec.mOwnerID);
             if (memo != mOwnerClass.end() && memo->second == OWNER_PUBLIC_WORKS)
             {
-                rec.mRecordFlags |= SSROC_REC_OWNER_PUBLIC_WORKS;
+                rec.mRecordFlags |= SSTROC_REC_OWNER_PUBLIC_WORKS;
             }
         }
 
         rec.mScore = scoreRecord(rec);
 
         // Immunity is the one hurdle that needs the live region, so it is resolved here and handed to the verdict. It is evaluated only where the verdict will actually consult it - a settled visit, a linkset root, a blob, no hard disqualifier - so the flags below are never written from a record the gate was never asked about.
-        const bool root_candidate = !(rec.mRecordFlags & SSROC_REC_DISQUALIFIED) && !rec.mDP.empty() && rec.isRoot();
+        const bool root_candidate = !(rec.mRecordFlags & SSTROC_REC_DISQUALIFIED) && !rec.mDP.empty() && rec.isRoot();
         gates.mImmune = false;
 
         if (root_candidate && settled)
@@ -1098,41 +1098,41 @@ void SSROCLedger::runPromotion(LLViewerRegion* regionp, RegionState& rs)
             gates.mImmune = hasImmunity(regionp, rs, rec);
             if (gates.mImmune)
             {
-                rec.mRecordFlags |=  SSROC_REC_AUTORETURN_PROOF;
-                rec.mRecordFlags &= ~SSROC_REC_AUTORETURN_UNKNOWN;
+                rec.mRecordFlags |=  SSTROC_REC_AUTORETURN_PROOF;
+                rec.mRecordFlags &= ~SSTROC_REC_AUTORETURN_UNKNOWN;
             }
             else
             {
-                rec.mRecordFlags &= ~SSROC_REC_AUTORETURN_PROOF;
-                rec.mRecordFlags |=  SSROC_REC_AUTORETURN_UNKNOWN;
+                rec.mRecordFlags &= ~SSTROC_REC_AUTORETURN_PROOF;
+                rec.mRecordFlags |=  SSTROC_REC_AUTORETURN_UNKNOWN;
             }
         }
 
-        const U8 verdict = ssROCPromoteVerdict(rec, gates, &tally);
+        const U8 verdict = sstROCPromoteVerdict(rec, gates, &tally);
 
-        if (verdict == SSROC_BLOCKED_CHILD)
+        if (verdict == SSTROC_BLOCKED_CHILD)
         {
             // Decided in the second pass, once every root's verdict is known.
-            rec.mBlockedBy = SSROC_BLOCKED_CHILD;
+            rec.mBlockedBy = SSTROC_BLOCKED_CHILD;
             continue;
         }
 
-        if (verdict == SSROC_BLOCKED_STAY)
+        if (verdict == SSTROC_BLOCKED_STAY)
         {
             // Nothing was decided this visit, so an existing verdict is left exactly as it was - a promotion earned on an earlier visit is not overturned by a flyover.
-            if (!rec.isPromoted()) rec.mBlockedBy = SSROC_BLOCKED_STAY;
+            if (!rec.isPromoted()) rec.mBlockedBy = SSTROC_BLOCKED_STAY;
             continue;
         }
 
-        if (verdict != SSROC_BLOCKED_NONE)
+        if (verdict != SSTROC_BLOCKED_NONE)
         {
-            rec.mRecordFlags &= ~SSROC_REC_PROMOTED;
+            rec.mRecordFlags &= ~SSTROC_REC_PROMOTED;
             rec.mBlockedBy = verdict;
             continue;
         }
 
-        rec.mRecordFlags |= SSROC_REC_PROMOTED;
-        rec.mBlockedBy = SSROC_BLOCKED_NONE;
+        rec.mRecordFlags |= SSTROC_REC_PROMOTED;
+        rec.mBlockedBy = SSTROC_BLOCKED_NONE;
         ++rs.mPromotedThisVisit;   // counted so the exit path can skip re-mining the manifest when this visit promoted nothing
         promoted_roots.push_back((U32)i);
     }
@@ -1143,8 +1143,8 @@ void SSROCLedger::runPromotion(LLViewerRegion* regionp, RegionState& rs)
         std::sort(promoted_roots.begin(), promoted_roots.end(),
                   [&rs](U32 a, U32 b)
                   {
-                      const SSROCRecord& ra = rs.mRecords[a];
-                      const SSROCRecord& rb = rs.mRecords[b];
+                      const SSTROCRecord& ra = rs.mRecords[a];
+                      const SSTROCRecord& rb = rs.mRecords[b];
                       const U32 da = ra.distinctDaysSeen();
                       const U32 db = rb.distinctDaysSeen();
                       if (da != db) return da > db;   // tenure outranks score, so a dense region cannot truncate away its aging candidates
@@ -1153,9 +1153,9 @@ void SSROCLedger::runPromotion(LLViewerRegion* regionp, RegionState& rs)
 
         for (size_t k = ghost_cap; k < promoted_roots.size(); ++k)
         {
-            SSROCRecord& rec = rs.mRecords[promoted_roots[k]];
-            rec.mRecordFlags &= ~SSROC_REC_PROMOTED;
-            rec.mBlockedBy = SSROC_BLOCKED_CAPACITY;
+            SSTROCRecord& rec = rs.mRecords[promoted_roots[k]];
+            rec.mRecordFlags &= ~SSTROC_REC_PROMOTED;
+            rec.mBlockedBy = SSTROC_BLOCKED_CAPACITY;
         }
         promoted_roots.resize(ghost_cap);
     }
@@ -1167,9 +1167,9 @@ void SSROCLedger::runPromotion(LLViewerRegion* regionp, RegionState& rs)
 
     for (size_t i = 0; i < n; ++i)
     {
-        SSROCRecord& rec = rs.mRecords[i];
+        SSTROCRecord& rec = rs.mRecords[i];
         if (rec.isRoot()) continue;
-        if (rec.mRecordFlags & (SSROC_REC_DISQUALIFIED)) continue;
+        if (rec.mRecordFlags & (SSTROC_REC_DISQUALIFIED)) continue;
         if (rec.mDP.empty()) continue;
 
         ++children;
@@ -1191,19 +1191,19 @@ void SSROCLedger::runPromotion(LLViewerRegion* regionp, RegionState& rs)
         if (root_promoted)
         {
             if (!rec.isPromoted()) ++rs.mPromotedThisVisit;
-            rec.mRecordFlags |= SSROC_REC_PROMOTED;
-            rec.mBlockedBy = SSROC_BLOCKED_NONE;
+            rec.mRecordFlags |= SSTROC_REC_PROMOTED;
+            rec.mBlockedBy = SSTROC_BLOCKED_NONE;
             ++children_promoted;
         }
         else if (settled)
         {
-            rec.mRecordFlags &= ~SSROC_REC_PROMOTED;
-            rec.mBlockedBy = SSROC_BLOCKED_CHILD;
+            rec.mRecordFlags &= ~SSTROC_REC_PROMOTED;
+            rec.mBlockedBy = SSTROC_BLOCKED_CHILD;
         }
     }
 
     // <SS:Nexii> What the gates DID, not merely what they rejected. Without this a blocked-reason histogram reading "immunity 0 persistence 0 score 0" is unreadable: it looks exactly the same whether those gates passed everything or were never reached at all, and it was read the wrong way for several sessions. Emitted after the child pass so the largest bucket in the histogram is reported as a consequence with a cause beside it rather than as an unexplained majority.
-    LL_INFOS("SSROC") << "Promotion gates for region " << rs.mHandle
+    LL_INFOS("SSTROC") << "Promotion gates for region " << rs.mHandle
                       << ": stay " << (settled ? "passed" : "blocked")
                       << " (agent " << rs.mVisitSecs << "s, region " << rs.mTrackedSecs << "s, need " << settled_need << "s)"
                       << " | roots " << tally.mRoots
@@ -1219,9 +1219,9 @@ void SSROCLedger::runPromotion(LLViewerRegion* regionp, RegionState& rs)
                       << ", best score " << tally.mBestScore << "/" << score_need << LL_ENDL;
 }
 
-bool SSROCLedger::onRegionRemoved(LLViewerRegion* regionp, SSROCRegionFile& file)
+bool SSTROCLedger::onRegionRemoved(LLViewerRegion* regionp, SSTROCRegionFile& file)
 {
-    if (!regionp || !SSROCStore::enabled()) return false;
+    if (!regionp || !SSTROCStore::enabled()) return false;
 
     const U64 handle = regionp->getHandle();
 
@@ -1239,7 +1239,7 @@ bool SSROCLedger::onRegionRemoved(LLViewerRegion* regionp, SSROCRegionFile& file
         const bool had = !file.mRecords.empty();
         file.mRecords.clear();
         file.mManifest.clear();
-        LL_INFOS("SSROC") << "Region " << handle << " is a sandbox: dropped "
+        LL_INFOS("SSTROC") << "Region " << handle << " is a sandbox: dropped "
                           << (had ? "the stored object ledger" : "nothing") << LL_ENDL;
         mRegions.erase(handle);
         return had;
@@ -1264,7 +1264,7 @@ bool SSROCLedger::onRegionRemoved(LLViewerRegion* regionp, SSROCRegionFile& file
     // Moved rather than copied: every record owns a heap blob, rs is erased immediately after this, and all of it lands on the teleport frame where several neighbouring regions exit at once.
     file.mRecords.reserve(file.mRecords.size() + rs.mRecords.size());
 
-    for (SSROCRecord& rec : rs.mRecords)
+    for (SSTROCRecord& rec : rs.mRecords)
     {
         auto found = by_id.find(rec.mFullID);
         if (found == by_id.end())
@@ -1279,7 +1279,7 @@ bool SSROCLedger::onRegionRemoved(LLViewerRegion* regionp, SSROCRegionFile& file
     }
 
     // Record cap. Promoted and long-tenured records are kept; the rest are a speculative tail that must not grow without bound, and dropping one is a capacity decision that costs a re-observation, not correctness.
-    static LLCachedControl<U32> max_records(gSavedSettings, "SSROCMaxRecordsPerRegion", 8000);
+    static LLCachedControl<U32> max_records(gSavedSettings, "SSTROCMaxRecordsPerRegion", 8000);
     const size_t record_cap = (size_t)(U32)max_records;
     if (record_cap > 0 && file.mRecords.size() > record_cap)
     {
@@ -1298,7 +1298,7 @@ bool SSROCLedger::onRegionRemoved(LLViewerRegion* regionp, SSROCRegionFile& file
         keys.reserve(original);
         for (size_t i = 0; i < original; ++i)
         {
-            const SSROCRecord& r = file.mRecords[i];
+            const SSTROCRecord& r = file.mRecords[i];
             SortKey k;
             k.mIndex    = (U32)i;
             k.mDays     = r.distinctDaysSeen();
@@ -1317,7 +1317,7 @@ bool SSROCLedger::onRegionRemoved(LLViewerRegion* regionp, SSROCRegionFile& file
                       return a.mConfirms > b.mConfirms;
                   });
 
-        std::vector<SSROCRecord> kept;
+        std::vector<SSTROCRecord> kept;
         kept.reserve(record_cap);
         for (size_t i = 0; i < record_cap; ++i)
         {
@@ -1325,7 +1325,7 @@ bool SSROCLedger::onRegionRemoved(LLViewerRegion* regionp, SSROCRegionFile& file
         }
         file.mRecords.swap(kept);
 
-        LL_INFOS("SSROC") << "Region " << handle << ": trimmed ledger from " << original
+        LL_INFOS("SSTROC") << "Region " << handle << ": trimmed ledger from " << original
                           << " to " << record_cap << " records" << LL_ENDL;
     }
 
@@ -1333,9 +1333,9 @@ bool SSROCLedger::onRegionRemoved(LLViewerRegion* regionp, SSROCRegionFile& file
     if (rs.mPromotedThisVisit > 0 || file.mManifest.empty())
     {
         std::vector<LLUUID> mined;
-        for (const SSROCRecord& rec : file.mRecords)
+        for (const SSTROCRecord& rec : file.mRecords)
         {
-            if (rec.isPromoted()) ssROCMineAssets(rec.mDP, mined);
+            if (rec.isPromoted()) sstROCMineAssets(rec.mDP, mined);
         }
         std::sort(mined.begin(), mined.end());
         mined.erase(std::unique(mined.begin(), mined.end()), mined.end());
@@ -1345,22 +1345,22 @@ bool SSROCLedger::onRegionRemoved(LLViewerRegion* regionp, SSROCRegionFile& file
     // <SS:Nexii/> The set-to-group answers, taken back out of the shared cache and stored with this region. Only for records the file actually holds: the shared cache belongs to the viewer, this file belongs to the object cache, and an answer about an object it is not remembering is not its to keep. Written unconditionally rather than only on a promoting visit because, unlike [MANIFEST], it is not derived from the records - it is the only copy of something that cost a message.
     file.mGroups.clear();
     file.mGroups.reserve(file.mRecords.size());
-    for (const SSROCRecord& stored : file.mRecords)
+    for (const SSTROCRecord& stored : file.mRecords)
     {
-        SSObjectFacts obj;
-        if (!ssObjectFactsGet(handle, stored.mFullID, obj)) continue;
+        SSTObjectFacts obj;
+        if (!sstObjectFactsGet(handle, stored.mFullID, obj)) continue;
         if (!(obj.mHave & SS_OBJFACTS_PROPERTIES)) continue;
         file.mGroups.push_back(std::make_pair(stored.mFullID, obj.mGroupID));
     }
 
     // One line per region, and it is the whole field diagnostic for Phase 2a: without the reason histogram a three-hurdle gate cannot be debugged from a user's log.
-    U32 blocked[SSROC_BLOCKED_COUNT] = { 0 };
+    U32 blocked[SSTROC_BLOCKED_COUNT] = { 0 };
     U32 promoted = 0;
     U32 null_owner = 0;
     U32 immune = 0;
 
     // How many records are recent enough to be drawn again on a return visit without having earned a place in the long term cache. Region contents rarely change over a few hours, so this is the population that makes region hopping pay off immediately - and counting it here measures the idea before any ghost rendering exists to consume it.
-    static LLCachedControl<U32> recent_minutes(gSavedSettings, "SSROCRecentGhostMinutes", 180);
+    static LLCachedControl<U32> recent_minutes(gSavedSettings, "SSTROCRecentGhostMinutes", 180);
     const U64 recent_cutoff = ((U32)recent_minutes > 0 && (U64)time(NULL) > (U64)(U32)recent_minutes * 60)
                             ? (U64)time(NULL) - (U64)(U32)recent_minutes * 60
                             : 0;
@@ -1371,41 +1371,41 @@ bool SSROCLedger::onRegionRemoved(LLViewerRegion* regionp, SSROCRegionFile& file
     U32 best_days = 0;
     U32 nearly    = 0;
 
-    static LLCachedControl<U32> promote_days_log(gSavedSettings, "SSROCPromoteDaysUnproven", 3);
+    static LLCachedControl<U32> promote_days_log(gSavedSettings, "SSTROCPromoteDaysUnproven", 3);
     const U32 days_need_log = (U32)promote_days_log;
 
-    for (const SSROCRecord& rec : file.mRecords)
+    for (const SSTROCRecord& rec : file.mRecords)
     {
         if (rec.isPromoted()) ++promoted;
         if (rec.mOwnerID.isNull()) ++null_owner;
-        if (rec.mRecordFlags & SSROC_REC_AUTORETURN_PROOF) ++immune;
-        if (rec.mRecordFlags & SSROC_REC_ID_STALE) ++stale;
-        if (recent_cutoff && rec.mLastConfirmed >= recent_cutoff && rec.mBlockedBy != SSROC_BLOCKED_DISQUALIFIED) ++recent;
-        if (rec.mBlockedBy < SSROC_BLOCKED_COUNT) ++blocked[rec.mBlockedBy];
+        if (rec.mRecordFlags & SSTROC_REC_AUTORETURN_PROOF) ++immune;
+        if (rec.mRecordFlags & SSTROC_REC_ID_STALE) ++stale;
+        if (recent_cutoff && rec.mLastConfirmed >= recent_cutoff && rec.mBlockedBy != SSTROC_BLOCKED_DISQUALIFIED) ++recent;
+        if (rec.mBlockedBy < SSTROC_BLOCKED_COUNT) ++blocked[rec.mBlockedBy];
 
         const U32 days = rec.distinctDaysSeen();
         if (days > best_days) best_days = days;
         // Only records on the CONSERVATIVE path are counted down in days: one blocked on persistence while immunity is established is short of VISITS, not days, and reporting it here would say it was a day away when another visit is what it needs.
-        if (rec.mBlockedBy == SSROC_BLOCKED_PERSISTENCE
-            && !(rec.mRecordFlags & SSROC_REC_AUTORETURN_PROOF)
+        if (rec.mBlockedBy == SSTROC_BLOCKED_PERSISTENCE
+            && !(rec.mRecordFlags & SSTROC_REC_AUTORETURN_PROOF)
             && days + 1 >= days_need_log) ++nearly;
     }
     mMetrics.mPromoted += promoted;
 
-    LL_INFOS("SSROC") << "Ledger for region " << handle
+    LL_INFOS("SSTROC") << "Ledger for region " << handle
                       << ": " << file.mRecords.size() << " records, " << rs.mConfirmed << " confirmed this visit"
                       << ", " << rs.mCreated << " new, " << rs.mNoBlob << " blobless"
                       << " | visit " << rs.mVisitSecs << "s agent, " << rs.mTrackedSecs << "s in world"
                       << " | promoted " << promoted << ", recent " << recent << ", immune " << immune
                       << ", null-owner " << null_owner
-                      << " | blocked stay " << blocked[SSROC_BLOCKED_STAY]
-                      << " disq " << blocked[SSROC_BLOCKED_DISQUALIFIED]
-                      << " immunity " << blocked[SSROC_BLOCKED_IMMUNITY]
-                      << " persistence " << blocked[SSROC_BLOCKED_PERSISTENCE]
-                      << " score " << blocked[SSROC_BLOCKED_SCORE]
-                      << " child " << blocked[SSROC_BLOCKED_CHILD]
-                      << " noblob " << blocked[SSROC_BLOCKED_NOBLOB]
-                      << " capacity " << blocked[SSROC_BLOCKED_CAPACITY]
+                      << " | blocked stay " << blocked[SSTROC_BLOCKED_STAY]
+                      << " disq " << blocked[SSTROC_BLOCKED_DISQUALIFIED]
+                      << " immunity " << blocked[SSTROC_BLOCKED_IMMUNITY]
+                      << " persistence " << blocked[SSTROC_BLOCKED_PERSISTENCE]
+                      << " score " << blocked[SSTROC_BLOCKED_SCORE]
+                      << " child " << blocked[SSTROC_BLOCKED_CHILD]
+                      << " noblob " << blocked[SSTROC_BLOCKED_NOBLOB]
+                      << " capacity " << blocked[SSTROC_BLOCKED_CAPACITY]
                       << " | best day count " << best_days << " of " << days_need_log
                       << ", " << nearly << " records one day short"
                       << " | stale ids " << stale
@@ -1415,7 +1415,7 @@ bool SSROCLedger::onRegionRemoved(LLViewerRegion* regionp, SSROCRegionFile& file
     return true;
 }
 
-std::string SSROCLedger::metricsString() const
+std::string SSTROCLedger::metricsString() const
 {
     return llformat("ROC ledger: regions %u (sandbox %u) | sightings %u, records %u, blobless %u | promoted %u | owner lookups %u",
                     mMetrics.mRegionsTracked, mMetrics.mRegionsSandbox,

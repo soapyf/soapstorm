@@ -15977,7 +15977,7 @@ Please run the installer manually from your temp folder.
   <!-- <SS:Nexii> Explanatory text for the Soapstorm preference panels. Kept here rather than on the panels so the panels stay short enough to fit without scrolling. -->
   <notification
    icon="alertmodal.tga"
-   name="SSROCHelp"
+   name="SSTROCHelp"
    type="alertmodal">
 Region Object Cache
 
@@ -15995,7 +15995,7 @@ Cached scenery is checked against what the simulator actually sends. Anything th
 
   <notification
    icon="alertmodal.tga"
-   name="SSROCPromotionHelp"
+   name="SSTROCPromotionHelp"
    type="alertmodal">
 How scenery gets cached
 
@@ -16015,7 +16015,7 @@ Lower thresholds cache more of a region sooner, at the cost of occasionally reme
 
   <notification
    icon="alertmodal.tga"
-   name="SSROCLimitsHelp"
+   name="SSTROCLimitsHelp"
    type="alertmodal">
 Limits
 
@@ -16031,7 +16031,7 @@ Unconfirmed scenery is scenery drawn from memory that the simulator has not ment
 
   <notification
    icon="alertmodal.tga"
-   name="SSSqueezeHelp"
+   name="SSTSqueezeHelp"
    type="alertmodal">
 Squeeze
 

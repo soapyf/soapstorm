@@ -23,34 +23,34 @@ class LLViewerRegion;
 //
 // Two directions of error, and they are not symmetrical. An entry we fail to supply becomes a cache miss the viewer requests - a wasted round trip, never a wrong picture. An entry supplied at a local id that no longer names the same object would answer a probe with a false CRC match, and the viewer would then never request the object that is actually there. Every refusal below leans towards the first.
 //
-// When any of this declines, the STOCK .slc path runs for that region exactly as it does today. That is what makes the integration stageable and what makes SSROCBackObjectCache a real toggle rather than a promise.
+// When any of this declines, the STOCK .slc path runs for that region exactly as it does today. That is what makes the integration stageable and what makes SSTROCBackObjectCache a real toggle rather than a promise.
 
 // Why one record was not turned into a cache entry, as opposed to why it was never offered - the plan-level refusals live in ESSROCSeedRefusal. Split because these two happen at different layers: the plan is a pure decision over records and is tested offline, while these need the live entry map and the blob in front of them.
 enum ESSROCSinkRefusal : U8
 {
-    SSROC_SINK_OK              = 0,
-    SSROC_SINK_ID_OCCUPIED     = 1,  // the live stream already put something at this local id this visit, and the live stream always wins
-    SSROC_SINK_BLOB_SHORT      = 2,  // the blob is too short to carry the fixed prefix, so nothing about it can be checked
-    SSROC_SINK_BLOB_MISMATCH   = 3,  // the blob's own local id or CRC disagrees with the record's - an .slc entry can never disagree with its own body, so neither may this one
-    SSROC_SINK_COUNT           = 4,
+    SSTROC_SINK_OK              = 0,
+    SSTROC_SINK_ID_OCCUPIED     = 1,  // the live stream already put something at this local id this visit, and the live stream always wins
+    SSTROC_SINK_BLOB_SHORT      = 2,  // the blob is too short to carry the fixed prefix, so nothing about it can be checked
+    SSTROC_SINK_BLOB_MISMATCH   = 3,  // the blob's own local id or CRC disagrees with the record's - an .slc entry can never disagree with its own body, so neither may this one
+    SSTROC_SINK_COUNT           = 4,
 };
 
-const char* ssROCSinkRefusalName(U8 refusal);
+const char* sstROCSinkRefusalName(U8 refusal);
 
 // True when the ROC is to be used in place of the .slc. Off by default: the fallback is the setting, and turning it off restores today's behaviour for the next region entry with no other change and no data loss.
-bool ssROCBacksObjectCache();
+bool sstROCBacksObjectCache();
 
 // Fill a region's entry map from the ROC. Returns true only when the map was actually filled, in which case the caller must NOT read the .slc; on false the stock path runs untouched and the reason has already been logged by name.
 //
 // Called from LLViewerRegion::loadObjectCache, which runs inside unpackRegionHandshake ABOVE the RegionHandshakeReply. That placement is load-bearing: bit 1 of that reply tells the simulator whether the viewer's cache is empty, and therefore whether to send cache probes at all. Answering it from a cache that has not finished arriving would change what the simulator sends, so the read is completed here rather than deferred.
-bool ssROCLoadObjectCache(LLViewerRegion* regionp, LLVOCacheEntry::vocache_entry_map_t& cache_map);
+bool sstROCLoadObjectCache(LLViewerRegion* regionp, LLVOCacheEntry::vocache_entry_map_t& cache_map);
 
 // True when this region's map came from the ROC this visit, so LLViewerRegion::saveObjectCache knows not to write the objects out a second time.
-bool ssROCObjectCacheIsBacked(U64 handle);
+bool sstROCObjectCacheIsBacked(U64 handle);
 
 // Called from LLViewerRegion::saveObjectCache once the region is finished with. Reports the visit's probe hit rate against how the map was filled - the number that says whether backing the cache made the simulator answer more requests or fewer - and releases the per-region state.
-void ssROCNoteObjectCacheSaved(LLViewerRegion* regionp);
+void sstROCNoteObjectCacheSaved(LLViewerRegion* regionp);
 
-std::string ssROCVOCacheMetricsString();
+std::string sstROCVOCacheMetricsString();
 
 #endif // SS_ROCVOCACHE_H

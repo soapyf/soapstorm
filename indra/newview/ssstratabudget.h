@@ -14,11 +14,11 @@
 
 #include <string>
 
-// <SS:Nexii> CacheSize has never been a total. FSDiskCacheSize (16384 MB) and SSROCDiskBudgetMB (2048 MB) both sit entirely OUTSIDE it, so a user who sets the slider to 16384 has in fact authorised 34816 MB, and the measured spend was 11171 MB and climbing. This file is the one place that decides how the total is divided, so that a tier can no longer spend beyond the number the user set without anything being wrong by its own reckoning.
+// <SS:Nexii> CacheSize has never been a total. FSDiskCacheSize (16384 MB) and SSTROCDiskBudgetMB (2048 MB) both sit entirely OUTSIDE it, so a user who sets the slider to 16384 has in fact authorised 34816 MB, and the measured spend was 11171 MB and climbing. This file is the one place that decides how the total is divided, so that a tier can no longer spend beyond the number the user set without anything being wrong by its own reckoning.
 //
 // The computation is split in two on purpose. THIS half - ssstratabudget.cpp - reaches for no setting, no singleton and no filesystem: numbers in, plan out, so the N-way normalisation can be built and driven in an offline harness where getting the arithmetic wrong costs a failed assertion rather than somebody's cache. The half that reads gSavedSettings and pushes the result into the live tiers is ssstratabudgetwire.cpp.
 //
-// NOTHING IS ENFORCED until SSStrataBudgetEnforce is turned on, and it ships off. Every tier keeps the exact byte count it gets today and the arbiter only reports what it WOULD hand out, because turning the total on will delete data that currently survives indefinitely and that has to be the owner's stated decision rather than a side effect of an upgrade.
+// NOTHING IS ENFORCED until SSTStrataBudgetEnforce is turned on, and it ships off. Every tier keeps the exact byte count it gets today and the arbiter only reports what it WOULD hand out, because turning the total on will delete data that currently survives indefinitely and that has to be the owner's stated decision rather than a side effect of an upgrade.
 
 enum ESSBudgetTier
 {
@@ -48,7 +48,7 @@ struct SSBudgetTierInput
     SSBudgetTierInput() : mPercent(0), mAbsoluteMB(0), mEnabled(true) {}
 
     U32  mPercent;      // share of the total, in percent, clamped to 0..90 because the other tiers always need somewhere to live
-    U32  mAbsoluteMB;   // the escape hatch SSBC7CacheSize already models: a percent of ZERO selects this absolute number instead
+    U32  mAbsoluteMB;   // the escape hatch SSTBC7CacheSize already models: a percent of ZERO selects this absolute number instead
     bool mEnabled;      // a tier that is switched off asks for nothing, and its share goes to whoever is left rather than being burned
 };
 
@@ -57,7 +57,7 @@ struct SSBudgetInputs
     SSBudgetInputs() : mTotalMB(0), mEnforce(false) {}
 
     U32  mTotalMB;                                  // CacheSize, raw and unclamped, because two of the legacy formulas below clamp it and one deliberately does not
-    bool mEnforce;                                  // SSStrataBudgetEnforce
+    bool mEnforce;                                  // SSTStrataBudgetEnforce
     SSBudgetTierInput mTiers[SSBUDGET_TIER_COUNT];  // J2C's own percent and absolute are ignored - it is the remainder by construction
 };
 
@@ -115,7 +115,7 @@ public:
 
 // ---- the wire half, ssstratabudgetwire.cpp -------------------------------------------------------------
 
-bool          ssBudgetEnforced();                      // SSStrataBudgetEnforce, read live
+bool          ssBudgetEnforced();                      // SSTStrataBudgetEnforce, read live
 SSBudgetPlan  ssBudgetCurrentPlan();                   // reads the settings and computes; cheap enough to call per tick, never per texture
 U64           ssBudgetTierBytes(ESSBudgetTier tier);   // the one call every tier makes to find out what it may spend
 void          ssBudgetApply(const char* why);          // pushes the current numbers into the two tiers that hold theirs in a variable rather than re-reading a setting

@@ -92,7 +92,7 @@ const char* ssBudgetVerdictName(ESSBudgetVerdict verdict)
 // <SS:Nexii> The arbiter. Three rules, in this order, and the order is the whole design:
 //
 //   1. The J2C tier is reserved a quarter of the total FIRST and is never scaled, because it is the re-encode source for everything else - a BC7 blob whose J2C body has been evicted comes back from the network, not from disk, which is the opposite of what a cache tier is for.
-//   2. Absolute overrides are honoured at face value out of what is left. A share of zero selecting an absolute number is the escape hatch SSBC7CacheSize already models, and an override that gets quietly scaled is not an override.
+//   2. Absolute overrides are honoured at face value out of what is left. A share of zero selecting an absolute number is the escape hatch SSTBC7CacheSize already models, and an override that gets quietly scaled is not an override.
 //   3. Percent shares divide whatever the overrides left. If they oversubscribe it they are scaled proportionally rather than served first-come, so a user who sets three tiers to 50% gets three tiers at a third each rather than two full tiers and one empty one.
 //
 // Only when the absolutes ALONE do not fit does rule 2 give way, and that case is named OVERRIDE_SCALED rather than being folded into the general scaling, because it is the one outcome where the arbiter overrode something the user asked for explicitly and the log has to say so.
@@ -116,12 +116,12 @@ SSBudgetPlan ssBudgetComputePlan(const SSBudgetInputs& in)
     const U32 bc7_pct                  = llmin(bc7_in.mPercent, SSBUDGET_MAX_PERCENT);
 
     // ---- what every tier is authorised to spend TODAY -------------------------------------------------
-    // Reproduced formula for formula rather than recomputed cleanly, because "no tier's effective budget differs from today's by a single byte" is the requirement this whole first build exists to satisfy, and the two existing formulas genuinely disagree with each other. SSBC7Store::budgetBytes multiplies the RAW setting and then divides; llappviewer.cpp divides the CLAMPED total and then multiplies. At CacheSize 16384 with a 50% share those differ by 42 bytes. Neither is wrong enough to be worth changing in the same pass that introduces the arbiter, so both are preserved exactly and the granted column below uses one consistent rule instead.
+    // Reproduced formula for formula rather than recomputed cleanly, because "no tier's effective budget differs from today's by a single byte" is the requirement this whole first build exists to satisfy, and the two existing formulas genuinely disagree with each other. SSTBC7Store::budgetBytes multiplies the RAW setting and then divides; llappviewer.cpp divides the CLAMPED total and then multiplies. At CacheSize 16384 with a 50% share those differ by 42 bytes. Neither is wrong enough to be worth changing in the same pass that introduces the arbiter, so both are preserved exactly and the granted column below uses one consistent rule instead.
     const U64 bc7_legacy_raw = bc7_pct ? ((raw_total * (U64)bc7_pct) / 100ull)
                                        : ((U64)bc7_in.mAbsoluteMB * SSBUDGET_MB);
-    // NOT gated on mEnabled: this is what SSBC7Store::budgetBytes returns today, byte for byte, and that function does not consult SSSqueezeEnabled either. The gate belongs on the TOTAL below - a tier that is switched off is not spending anything - and on the split, which llappviewer.cpp does gate.
+    // NOT gated on mEnabled: this is what SSTBC7Store::budgetBytes returns today, byte for byte, and that function does not consult SSTSqueezeEnabled either. The gate belongs on the TOTAL below - a tier that is switched off is not spending anything - and on the split, which llappviewer.cpp does gate.
 
-    // llappviewer.cpp's split, verbatim: a percent of zero contributes NOTHING to the split there, so the J2C tier keeps the whole total while SSBC7Store::budgetBytes hands the sidecar its absolute number on top. That is a genuine overspend and it is exactly what the granted column fixes.
+    // llappviewer.cpp's split, verbatim: a percent of zero contributes NOTHING to the split there, so the J2C tier keeps the whole total while SSTBC7Store::budgetBytes hands the sidecar its absolute number on top. That is a genuine overspend and it is exactly what the granted column fixes.
     const U64 bc7_split_legacy = (bc7_in.mEnabled && bc7_pct) ? ((plan.mTotalBytes / 100ull) * (U64)bc7_pct) : 0;
     const U64 j2c_legacy       = llmax(plan.mJ2CFloorBytes,
                                        plan.mTotalBytes > bc7_split_legacy ? plan.mTotalBytes - bc7_split_legacy : 0);
@@ -129,7 +129,7 @@ SSBudgetPlan ssBudgetComputePlan(const SSBudgetInputs& in)
     // FSDiskCacheSize, which is an absolute number sitting entirely outside the total and is the single largest unaccounted figure in the tree.
     const U64 assets_legacy = assets_in.mEnabled ? ((U64)assets_in.mAbsoluteMB * SSBUDGET_MB) : 0;
 
-    // SSROCDiskBudgetMB, also outside the total. Reported and left alone - governing it is a separate decision the owner has not made yet.
+    // SSTROCDiskBudgetMB, also outside the total. Reported and left alone - governing it is a separate decision the owner has not made yet.
     const U64 roc_legacy = roc_in.mEnabled ? ((U64)roc_in.mAbsoluteMB * SSBUDGET_MB) : 0;
 
     plan.mShares[SSBUDGET_TIER_J2C].mLegacyBytes    = j2c_legacy;

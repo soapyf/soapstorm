@@ -59,11 +59,11 @@
      tool_tip="Instead of waiting for a familiar place to stream in again. Click for what is remembered, and what is deliberately left alone.">
         <button.commit_callback
          function="Pref.SSHelp"
-         parameter="SSROCHelp"/>
+         parameter="SSTROCHelp"/>
     </button>
 
     <check_box
-     control_name="SSROCEnabled"
+     control_name="SSTROCEnabled"
      follows="left|top"
      height="16"
      label="Enable the region object cache"
@@ -99,11 +99,11 @@
      tool_tip="Why time is the evidence, and why auto-return changes it">
         <button.commit_callback
          function="Pref.SSHelp"
-         parameter="SSROCPromotionHelp"/>
+         parameter="SSTROCPromotionHelp"/>
     </button>
 
     <slider
-     control_name="SSROCVisitHours"
+     control_name="SSTROCVisitHours"
      follows="left|top"
      height="15"
      can_edit_text="true"
@@ -116,13 +116,13 @@
      left="20"
      min_val="0.5"
      max_val="12.0"
-     name="SSROCVisitHours"
+     name="SSTROCVisitHours"
      tool_tip="Time you actually spend somewhere is evidence that it is worth remembering. Every this many hours in a region counts as visiting it again, so an evening at home is worth more than passing through."
      top_pad="8"
      width="490" />
 
     <slider
-     control_name="SSROCPromoteVisits"
+     control_name="SSTROCPromoteVisits"
      follows="left|top"
      height="15"
      can_edit_text="true"
@@ -135,13 +135,13 @@
      left="20"
      min_val="1"
      max_val="10"
-     name="SSROCPromoteVisits"
+     name="SSTROCPromoteVisits"
      tool_tip="How many visits an object must be present for before it is cached, when it is already known to be safe from parcel auto-return."
      top_pad="6"
      width="490" />
 
     <slider
-     control_name="SSROCPromoteDaysUnproven"
+     control_name="SSTROCPromoteDaysUnproven"
      follows="left|top"
      height="15"
      can_edit_text="true"
@@ -154,13 +154,13 @@
      left="20"
      min_val="1"
      max_val="14"
-     name="SSROCPromoteDaysUnproven"
+     name="SSTROCPromoteDaysUnproven"
      tool_tip="Separate days an object must be seen when it could not be shown to be safe from auto-return. Only real days count here, not hours in one sitting, because an object on a return timer can vanish between one hour and the next."
      top_pad="6"
      width="490" />
 
     <slider
-     control_name="SSROCPromoteScore"
+     control_name="SSTROCPromoteScore"
      follows="left|top"
      height="15"
      can_edit_text="true"
@@ -173,13 +173,13 @@
      left="20"
      min_val="0.10"
      max_val="0.90"
-     name="SSROCPromoteScore"
+     name="SSTROCPromoteScore"
      tool_tip="Lower values cache more of a region, including things that change more often. Higher values cache only the most obviously permanent scenery."
      top_pad="6"
      width="490" />
 
     <check_box
-     control_name="SSROCRequireAutoReturnProof"
+     control_name="SSTROCRequireAutoReturnProof"
      follows="left|top"
      height="16"
      label="Only cache objects that cannot be auto-returned"
@@ -216,11 +216,11 @@
      >
         <button.commit_callback
          function="Pref.SSHelp"
-         parameter="SSROCLimitsHelp"/>
+         parameter="SSTROCLimitsHelp"/>
     </button>
 
     <slider
-     control_name="SSROCMaxRecordsPerRegion"
+     control_name="SSTROCMaxRecordsPerRegion"
      follows="left|top"
      height="15"
      can_edit_text="true"
@@ -233,13 +233,13 @@
      left="20"
      min_val="1000"
      max_val="30000"
-     name="SSROCMaxRecordsPerRegion"
+     name="SSTROCMaxRecordsPerRegion"
      tool_tip="Thirty thousand covers a full region at its maximum object count. Lower it to spend less memory and disk on very dense regions."
      top_pad="8"
      width="490" />
 
     <slider
-     control_name="SSROCMaxGhostsPerRegion"
+     control_name="SSTROCMaxGhostsPerRegion"
      follows="left|top"
      height="15"
      can_edit_text="true"
@@ -252,13 +252,13 @@
      left="20"
      min_val="500"
      max_val="30000"
-     name="SSROCMaxGhostsPerRegion"
+     name="SSTROCMaxGhostsPerRegion"
      tool_tip="How much of a remembered region may be painted back at once when you arrive. Lower it if arriving somewhere dense feels heavy."
      top_pad="6"
      width="490" />
 
     <slider
-     control_name="SSROCDiskBudgetMB"
+     control_name="SSTROCDiskBudgetMB"
      follows="left|top"
      height="15"
      can_edit_text="true"
@@ -271,13 +271,13 @@
      left="20"
      min_val="256"
      max_val="16384"
-     name="SSROCDiskBudgetMB"
+     name="SSTROCDiskBudgetMB"
      tool_tip="A ceiling for the whole cache, not per region. Regions you have not visited for the longest are dropped first, and only when the limit is approached."
      top_pad="6"
      width="490" />
 
     <slider
-     control_name="SSROCGhostTTL"
+     control_name="SSTROCGhostTTL"
      follows="left|top"
      height="15"
      can_edit_text="true"
@@ -290,7 +290,7 @@
      left="20"
      min_val="30"
      max_val="300"
-     name="SSROCGhostTTL"
+     name="SSTROCGhostTTL"
      tool_tip="Scenery drawn from memory that the simulator has not mentioned yet stops being drawn after this long. What was learned about it is kept either way."
      top_pad="6"
      width="490" />

@@ -34,7 +34,7 @@
 
 #include "llworkerthread.h"
 
-#include "ssstrata.h"   // <SS:Nexii/> Strata - SSStrataLooseFile is by value in the maintenance signatures below
+#include "ssstrata.h"   // <SS:Nexii/> Strata - SSTStrataLooseFile is by value in the maintenance signatures below
 
 #include <atomic>       // <SS:Nexii/> the J2C budget is movable mid-session by the arbiter, see sCacheMaxTexturesSize
 
@@ -236,7 +236,7 @@ private:
     void unlockHeaders() { mHeaderMutex.unlock(); }
 
     // <SS:Nexii> Strata - the two halves of a maintenance tick, split so the lock discipline is visible: the first takes mHeaderMutex only long enough to copy a bounded slice of mTexturesSizeMap, the second takes it again to retire entries whose bodies died with a reclaimed volume. Neither introduces a new lock ordering - mHeaderMutex is the outermost lock in this class and Strata's own mutexes are leaves.
-    bool strataCollectCandidates(std::vector<SSStrataLooseFile>& out);   // true when the rotation wrapped, which is the only moment a lap total is complete
+    bool strataCollectCandidates(std::vector<SSTStrataLooseFile>& out);   // true when the rotation wrapped, which is the only moment a lap total is complete
     void strataDropEntries(const std::vector<LLUUID>& ids);
     // </SS:Nexii>
 

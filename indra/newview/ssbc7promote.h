@@ -25,22 +25,22 @@
 // Constants
 // ---------------------------------------------------------------------------
 
-constexpr U32 SSBC7_PROMOTE_TICK_SECONDS      = 2;     // how often a pass may run; the frame cost on every other tick is one clock comparison
-constexpr U32 SSBC7_PROMOTE_BURST_SECONDS     = 4;     // how much unspent credit the token bucket may carry, so a genuinely idle minute does not turn into a minute-long burst the moment something becomes eligible
-constexpr size_t SSBC7_PROMOTE_SCAN_BATCH     = 48;    // want-list entries examined by one scan; each one costs a header-entry read, and the batch is what keeps that off any single long-held lock
+constexpr U32 SSTBC7_PROMOTE_TICK_SECONDS      = 2;     // how often a pass may run; the frame cost on every other tick is one clock comparison
+constexpr U32 SSTBC7_PROMOTE_BURST_SECONDS     = 4;     // how much unspent credit the token bucket may carry, so a genuinely idle minute does not turn into a minute-long burst the moment something becomes eligible
+constexpr size_t SSTBC7_PROMOTE_SCAN_BATCH     = 48;    // want-list entries examined by one scan; each one costs a header-entry read, and the batch is what keeps that off any single long-held lock
 // <SS:Nexii> Squeeze capacity-driven promotion - there is deliberately NO fixed number of fused encodes per pass any more. A pass posts as many as there are SPARE WORKERS: pool width, minus workers inside an encode right now, minus fused encodes this engine has queued that no worker has picked up yet. That number is measured on every pass, so a machine with cores to spare fills them and a machine under load posts nothing, and it is gated on the adaptive controller reporting that the pool is keeping up, so the moment throughput falls behind - because of other load on the box as much as because of texture volume - the engine stops adding until it recovers. The old ceiling of four per two seconds was sized for an encoder twenty times slower than the one linked now and left sixteen cores idle behind a list of two hundred textures.
 //
 // The follow-up interval is how soon a pass may run again after one that found work to do or workers still busy: fast enough that a drained pool is refilled within a frame or two of a worker finishing, slow enough that the main thread is not probing an atomic and a want list every frame. The idle interval above still applies once nothing is waiting.
-constexpr F64 SSBC7_PROMOTE_FOLLOWUP_SECONDS  = 0.25;
+constexpr F64 SSTBC7_PROMOTE_FOLLOWUP_SECONDS  = 0.25;
 // </SS:Nexii>
-constexpr size_t SSBC7_PROMOTE_NET_CANDIDATES = 256;   // partial uuids the scan is allowed to hand forward for network completion; a bound here is what stops one walk through a mall from becoming a fetch list nothing will ever get through
+constexpr size_t SSTBC7_PROMOTE_NET_CANDIDATES = 256;   // partial uuids the scan is allowed to hand forward for network completion; a bound here is what stops one walk through a mall from becoming a fetch list nothing will ever get through
 // <SS:Nexii> In-flight fetches are the ONLY bound on network promotion, and the number is chosen to match what the machine can actually consume rather than to be unobtrusive. Two was set to be "never noticeable" and succeeded: at a fetch latency of a few hundred milliseconds it kept a four-thread encode pool idle almost all of the time, which is the opposite of the point - the engine exists to keep that pool busy.
 //
 // Derived from the encode pool because that is the real consumer. Each worker spends roughly a sixth of a second on a 1024 square texture and a fetch takes several times that, so several fetches must be outstanding per worker just to break even. Four per worker is the ratio, floored so a single-worker machine still pipelines and ceilinged well inside the AP_TEXTURE policy class's own connection and pipelining limits, which are what actually pace the transfers.
-S32 ssBC7PromoteMaxInFlight();
-constexpr U32 SSBC7_PROMOTE_NET_TIMEOUT_SECS  = 120;   // a continuation fetch that has not reached DONE by now is abandoned and its worker deleted, so a stalled request cannot hold a slot for the session
-constexpr S32 SSBC7_PROMOTE_FETCH_IDLE_MAX    = 4;     // texture-fetch requests still outstanding for the USER at which the fetcher stops counting as idle. llviewertexturelist.cpp:924 uses zero for the same question; a small allowance is what stops a single lingering DONE worker from switching the engine off for the whole session
-constexpr size_t SSBC7_PROMOTE_WANT_CAP       = 8192;  // want-list ceiling, about 128 KB of uuids
+S32 sstBC7PromoteMaxInFlight();
+constexpr U32 SSTBC7_PROMOTE_NET_TIMEOUT_SECS  = 120;   // a continuation fetch that has not reached DONE by now is abandoned and its worker deleted, so a stalled request cannot hold a slot for the session
+constexpr S32 SSTBC7_PROMOTE_FETCH_IDLE_MAX    = 4;     // texture-fetch requests still outstanding for the USER at which the fetcher stops counting as idle. llviewertexturelist.cpp:924 uses zero for the same question; a small allowance is what stops a single lingering DONE worker from switching the engine off for the whole session
+constexpr size_t SSTBC7_PROMOTE_WANT_CAP       = 8192;  // want-list ceiling, about 128 KB of uuids
 
 // ---------------------------------------------------------------------------
 // Verdicts
@@ -51,34 +51,34 @@ constexpr size_t SSBC7_PROMOTE_WANT_CAP       = 8192;  // want-list ceiling, abo
 // There is deliberately NO verdict for "the tick interval has not elapsed". That exit happens on almost every frame and changes nothing, so counting it would put an eight figure number beside eighteen meaningful ones and make the tally unreadable - which is the same failure in the other direction.
 enum ESSBC7PromoteVerdict
 {
-    SSBC7_PROMOTE_RAN_LOCAL = 0,        // tier (a) posted at least one fused local encode this pass
-    SSBC7_PROMOTE_RAN_SCAN,             // tier (a) posted a want-list scan; the encodes it finds are posted by the scan itself
-    SSBC7_PROMOTE_RAN_NETWORK,          // tier (b) issued at least one continuation fetch
-    SSBC7_PROMOTE_IDLE_EMPTY,           // nothing is waiting, which is the answer that means the engine has caught up
-    SSBC7_PROMOTE_DECLINE_OFF,          // SSSqueezeEnabled, SSSqueezeBackgroundEncode or SSSqueezePromote is off, or the GPU has no BPTC so a record would have nothing to serve to
-    SSBC7_PROMOTE_DECLINE_NOT_READY,    // the store never came up, is a read-only second instance, or shutdown has begun
-    SSBC7_PROMOTE_DECLINE_POOL_BUSY,    // the encode pool still has demand-path work in flight, and demand always outranks backfill
-    SSBC7_PROMOTE_DECLINE_SCAN_RUNNING, // a scan is already out on the pool; a second one would chase the same uuids
-    SSBC7_PROMOTE_DECLINE_POST_FAILED,  // tryPost refused, which means a full queue and never an error
-    SSBC7_PROMOTE_DECLINE_BACKPRESSURE, // the pinned-bytes budget is exhausted, so the decoded raws already queued are as much memory as this is allowed to hold
-    SSBC7_PROMOTE_DECLINE_STORE_FULL,   // the store is already over the user's SSBC7CacheSize, so anything added now only makes eviction drop something else
-    SSBC7_PROMOTE_DECLINE_NET_OFF,      // tier (a) is exhausted and SSSqueezeNetworkPromote is off - the one decline the checkbox is supposed to produce
-    SSBC7_PROMOTE_DECLINE_NET_TELEPORT, // a teleport is in progress; the fetch pipeline is about to be wiped and the bandwidth belongs to arriving
-    SSBC7_PROMOTE_DECLINE_NET_LOGIN,    // not yet at STATE_STARTED, or disconnected
-    SSBC7_PROMOTE_DECLINE_NET_BUSY,     // the texture fetcher has foreground work, and foreground fetching always wins
-    SSBC7_PROMOTE_DECLINE_NET_BANDWIDTH,// the token bucket is empty this second
-    SSBC7_PROMOTE_DECLINE_NET_SESSION,  // the whole-session byte ceiling has been reached and nothing more will be fetched until the viewer restarts
-    SSBC7_PROMOTE_DECLINE_NET_IN_FLIGHT,// the continuation-fetch concurrency cap is already met
-    SSBC7_PROMOTE_DECLINE_NET_NO_TARGET,// nothing on the network candidate list survived targeting: no live texture, no known size, or already being fetched for the user
+    SSTBC7_PROMOTE_RAN_LOCAL = 0,        // tier (a) posted at least one fused local encode this pass
+    SSTBC7_PROMOTE_RAN_SCAN,             // tier (a) posted a want-list scan; the encodes it finds are posted by the scan itself
+    SSTBC7_PROMOTE_RAN_NETWORK,          // tier (b) issued at least one continuation fetch
+    SSTBC7_PROMOTE_IDLE_EMPTY,           // nothing is waiting, which is the answer that means the engine has caught up
+    SSTBC7_PROMOTE_DECLINE_OFF,          // SSTSqueezeEnabled, SSTSqueezeBackgroundEncode or SSTSqueezePromote is off, or the GPU has no BPTC so a record would have nothing to serve to
+    SSTBC7_PROMOTE_DECLINE_NOT_READY,    // the store never came up, is a read-only second instance, or shutdown has begun
+    SSTBC7_PROMOTE_DECLINE_POOL_BUSY,    // the encode pool still has demand-path work in flight, and demand always outranks backfill
+    SSTBC7_PROMOTE_DECLINE_SCAN_RUNNING, // a scan is already out on the pool; a second one would chase the same uuids
+    SSTBC7_PROMOTE_DECLINE_POST_FAILED,  // tryPost refused, which means a full queue and never an error
+    SSTBC7_PROMOTE_DECLINE_BACKPRESSURE, // the pinned-bytes budget is exhausted, so the decoded raws already queued are as much memory as this is allowed to hold
+    SSTBC7_PROMOTE_DECLINE_STORE_FULL,   // the store is already over the user's SSTBC7CacheSize, so anything added now only makes eviction drop something else
+    SSTBC7_PROMOTE_DECLINE_NET_OFF,      // tier (a) is exhausted and SSTSqueezeNetworkPromote is off - the one decline the checkbox is supposed to produce
+    SSTBC7_PROMOTE_DECLINE_NET_TELEPORT, // a teleport is in progress; the fetch pipeline is about to be wiped and the bandwidth belongs to arriving
+    SSTBC7_PROMOTE_DECLINE_NET_LOGIN,    // not yet at STATE_STARTED, or disconnected
+    SSTBC7_PROMOTE_DECLINE_NET_BUSY,     // the texture fetcher has foreground work, and foreground fetching always wins
+    SSTBC7_PROMOTE_DECLINE_NET_BANDWIDTH,// the token bucket is empty this second
+    SSTBC7_PROMOTE_DECLINE_NET_SESSION,  // the whole-session byte ceiling has been reached and nothing more will be fetched until the viewer restarts
+    SSTBC7_PROMOTE_DECLINE_NET_IN_FLIGHT,// the continuation-fetch concurrency cap is already met
+    SSTBC7_PROMOTE_DECLINE_NET_NO_TARGET,// nothing on the network candidate list survived targeting: no live texture, no known size, or already being fetched for the user
     // <SS:Nexii/> Squeeze adaptive quality - appended rather than inserted, because the ordinals are what index s_promote_verdict_names and reordering them would silently mislabel every counter. This is the third and last tier: with nothing left to create, the engine goes back over records that were encoded at a lower profile and re-encodes them at the best one.
-    SSBC7_PROMOTE_RAN_UPGRADE,
+    SSTBC7_PROMOTE_RAN_UPGRADE,
     // <SS:Nexii/> Squeeze capacity-driven promotion - appended for the same reason. Two ways tier (a) now declines: every worker is busy or already has queued work, or the adaptive controller says the pool is not keeping up and adding to it would only deepen the hole.
-    SSBC7_PROMOTE_DECLINE_NO_SPARE_WORKER,
-    SSBC7_PROMOTE_DECLINE_NOT_KEEPING_UP,
-    SSBC7_PROMOTE_VERDICT_COUNT
+    SSTBC7_PROMOTE_DECLINE_NO_SPARE_WORKER,
+    SSTBC7_PROMOTE_DECLINE_NOT_KEEPING_UP,
+    SSTBC7_PROMOTE_VERDICT_COUNT
 };
 
-const char* ssBC7PromoteVerdictName(ESSBC7PromoteVerdict verdict);
+const char* sstBC7PromoteVerdictName(ESSBC7PromoteVerdict verdict);
 
 // ---------------------------------------------------------------------------
 // Pure policy, in ssbc7promotepolicy.cpp - no viewer globals, no threads, no IO, so the offline harness exercises exactly the code that ships
@@ -87,20 +87,20 @@ const char* ssBC7PromoteVerdictName(ESSBC7PromoteVerdict verdict);
 // The J2C tier's completeness rule, written down in one place because it is not obvious and exists nowhere else in the tree as a statement: LLTextureCacheWorker records the ASSET's total size in the entry, but a fetch that only had part of the asset writes total+1 instead as an in-band partial sentinel (lltexturefetch.cpp:2079-2088). "Have" is the fixed header record plus the body file, so that deliberate off-by-one is what makes a partial always fall exactly one byte short of complete.
 enum ESSBC7J2CExtent
 {
-    SSBC7_J2C_COMPLETE = 0,     // the whole asset is on this disk and can be encoded with no network at all
-    SSBC7_J2C_PARTIAL,          // some bytes, not all - this is precisely the set tier (b) exists for
-    SSBC7_J2C_UNKNOWN           // the entry never learned the asset's total size, so completeness cannot be decided in either direction and guessing would be worse than declining
+    SSTBC7_J2C_COMPLETE = 0,     // the whole asset is on this disk and can be encoded with no network at all
+    SSTBC7_J2C_PARTIAL,          // some bytes, not all - this is precisely the set tier (b) exists for
+    SSTBC7_J2C_UNKNOWN           // the entry never learned the asset's total size, so completeness cannot be decided in either direction and guessing would be worse than declining
 };
 
-ESSBC7J2CExtent ssBC7J2CExtent(S32 image_size, S32 body_size, S32 entry_size, S32& out_have, S32& out_total);
+ESSBC7J2CExtent sstBC7J2CExtent(S32 image_size, S32 body_size, S32 entry_size, S32& out_have, S32& out_total);
 
 // A bounded want list that says what it gave up. NOT thread safe on its own - the encode queue owns one behind the mutex it already holds for its in-flight set, which is the same mutex the verdict tally is sized under.
 //
 // FIFO AT THE BOTTOM, LIFO AT THE TOP, and the asymmetry is deliberate. Work is taken NEWEST first because the most recently seen texture is the one the user is most likely still stood in front of, and entries are dropped OLDEST first because a walk through a busy mall must not be able to push out the room the user is actually in. The alternative - refusing new entries once full, which is what this replaced - silently pins the list to whatever the first eight thousand textures of the session happened to be and reads from a log line as though the engine had everything in hand.
-class SSBC7WantList
+class SSTBC7WantList
 {
 public:
-    explicit SSBC7WantList(size_t cap);
+    explicit SSTBC7WantList(size_t cap);
 
     // True when the uuid was newly added. When the list was at its cap the OLDEST entry is evicted to make room, copied into out_dropped and counted, so the caller can name what it gave up rather than truncating in silence.
     bool add(const LLUUID& id, LLUUID& out_dropped, bool& out_did_drop);
@@ -129,10 +129,10 @@ private:
 // A token bucket over bytes plus a hard whole-session ceiling. Both are needed and they answer different questions: the bucket says "never faster than this", the ceiling says "never more than this, at all". A rate limit on its own still spends a gigabyte given a long enough session, which is exactly what somebody on a metered connection is afraid of, and a ceiling on its own would spend it in the first ninety seconds.
 //
 // NOT thread safe; the engine owns one and only touches it from the main thread.
-class SSBC7NetBudget
+class SSTBC7NetBudget
 {
 public:
-    SSBC7NetBudget();
+    SSTBC7NetBudget();
 
     void configure(U64 bytes_per_second, U64 session_cap_bytes);
 
@@ -162,20 +162,20 @@ private:
 // ---------------------------------------------------------------------------
 
 // Main thread. Resolves the store and caches the policy. Safe when the feature is off, in which case it does nothing at all and starts no threads - the fused work runs on the existing BC7Encode pool and this module never owns one.
-void ssBC7PromoteInit();
+void sstBC7PromoteInit();
 
-// Main thread. Re-reads the SSSqueeze settings so the engine and its throttle can be changed without a restart, exactly as the encode and read gates already can.
-void ssBC7PromoteRefreshPolicy();
+// Main thread. Re-reads the SSTSqueeze settings so the engine and its throttle can be changed without a restart, exactly as the encode and read gates already can.
+void sstBC7PromoteRefreshPolicy();
 
-// Main thread, every frame, and a clock comparison on almost all of them. Runs one pass at most every SSBC7_PROMOTE_TICK_SECONDS: drains tier (a), then tier (b) only when tier (a) has nothing left, then re-arms the read path for anything newly stored.
-void ssBC7PromoteTick();
+// Main thread, every frame, and a clock comparison on almost all of them. Runs one pass at most every SSTBC7_PROMOTE_TICK_SECONDS: drains tier (a), then tier (b) only when tier (a) has nothing left, then re-arms the read path for anything newly stored.
+void sstBC7PromoteTick();
 
 // Main thread. Stops issuing anything and cancels every continuation fetch this module owns, so a quit does not wait on a download nobody asked for.
-void ssBC7PromoteBeginShutdown();
-void ssBC7PromoteShutdown();
+void sstBC7PromoteBeginShutdown();
+void sstBC7PromoteShutdown();
 
 // The numbers worth putting in front of a person, as numbers rather than inside a log line, so the stats overlay can format and colour them. Wired up separately by the owner - nothing here edits ssstatsview.cpp.
-struct SSBC7PromoteStats
+struct SSTBC7PromoteStats
 {
     U32 mLocalPromoted     = 0;   // records created from J2C already on this disk, no network at all - tier (a)
     U32 mNetworkCompleted  = 0;   // records created after this engine completed a partial J2C over the network - tier (b)
@@ -187,15 +187,15 @@ struct SSBC7PromoteStats
     U64 mNetBytesSpent     = 0;   // estimated, from the entry table's own totals rather than measured off the wire
     U64 mNetBytesCap       = 0;   // the whole-session ceiling, so a readout can show spent against allowed
     U32 mLastVerdict       = 0;   // ESSBC7PromoteVerdict - why the last pass ended the way it did
-    // <SS:Nexii/> Squeeze adaptive quality - the third tier's own counters. The detailed readout of what is left to upgrade lives in SSBC7AdaptiveStats, which reads the store's histogram; these two are here so the promotion metrics line can say the tier ran at all.
+    // <SS:Nexii/> Squeeze adaptive quality - the third tier's own counters. The detailed readout of what is left to upgrade lives in SSTBC7AdaptiveStats, which reads the store's histogram; these two are here so the promotion metrics line can say the tier ran at all.
     U32 mUpgradesPosted    = 0;   // re-encodes this engine handed to the pool this session
     U32 mUpgradeSkipped    = 0;   // candidates written off, almost always because their J2C has left this disk
     // <SS:Nexii/> Squeeze capacity-driven promotion - fused local encodes this engine has posted that have not finished: queued behind a worker plus running on one. The overlay shows it beside the busy-core count so "why is it only doing four" has a visible answer.
     U32 mLocalQueued       = 0;   // posted, no worker has started it yet
     U32 mLocalRunning      = 0;   // a worker is inside it now
 };
-SSBC7PromoteStats ssBC7PromoteStatsNow();
+SSTBC7PromoteStats sstBC7PromoteStatsNow();
 
-std::string ssBC7PromoteMetricsString();
+std::string sstBC7PromoteMetricsString();
 
 #endif // SS_BC7PROMOTE_H

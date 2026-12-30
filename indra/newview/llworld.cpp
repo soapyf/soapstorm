@@ -637,7 +637,7 @@ LLViewerRegion* LLWorld::addRegion(const U64 &region_handle, const LLHost &host,
     mCulledRegionList.push_back(regionp);
 
     // <SS:Nexii> Kick the region cache load the moment the region is findable by handle - the apply is always deferred to a main-thread completion, never done inline here. See doc/region_object_cache.md.
-    SSROCAuxMgr::instance().onRegionAdded(regionp);
+    SSTROCAuxMgr::instance().onRegionAdded(regionp);
     // </SS:Nexii>
 
     // Find all the adjacent regions, and attach them.
@@ -728,9 +728,9 @@ void LLWorld::removeRegion(LLViewerRegion* regionp)
     }
 
     // <SS:Nexii> Snapshot terrain, water and composition before anything is torn down. This sits above the agent-region branch deliberately: that branch returns without ever deleting the region, so a hook below it would miss the disconnect path entirely, and it is also above the kill-objects and water-rebuild calls further down, where the surface is still intact. Guarded on instanceExists because this path also runs at quit, where constructing a singleton would be an error rather than a save.
-    if (SSROCAuxMgr::instanceExists())
+    if (SSTROCAuxMgr::instanceExists())
     {
-        SSROCAuxMgr::instance().onRegionRemoved(regionp);
+        SSTROCAuxMgr::instance().onRegionRemoved(regionp);
     }
     // </SS:Nexii>
 
@@ -1188,12 +1188,12 @@ void LLWorld::updateRegions(F32 max_update_time)
     }
 
     // <SS:Nexii> Paint a known region back from its own cache before the per-region idle updates below, so anything injected this frame reaches createVisibleObjects in the same frame rather than the next one. It carries its own object and millisecond budget rather than sharing max_update_time, because the region-exit stall this feature already produced once came from a pass that assumed one frame could absorb a whole region. See doc/region_object_cache.md.
-    ssROCGhostTick();
+    sstROCGhostTick();
 
     // Stage B's parcel probe drains here for the same reason: it is main-thread work with a per-second budget, and this is the one place per frame that already knows the region set is settled. It sends nothing at all until a region has been quiet for its delay, so a login burst costs no messages.
     // The two shared fact caches drain here for the same reason: main-thread work with a per-second budget, and this is the one place per frame that already knows the region set is settled. Neither sends anything until a region has been quiet for its delay, so a login burst costs no messages. Neither is owned by the object cache - it is simply the only consumer so far.
-    ssParcelFactsTick();
-    ssObjectFactsTick();
+    sstParcelFactsTick();
+    sstObjectFactsTick();
     // </SS:Nexii>
 
     F32 max_time = llmin((F32)(max_update_time - update_timer.getElapsedTimeF32()), max_update_time * 0.25f);

@@ -431,46 +431,46 @@ public:
     // DECLINED is a fifth, terminal value beyond the four the design named, and it carries the reason. Without it a texture excluded for sculpt or raw-consumer reasons would be re-probed every frame, and the log could not tell "never considered" from "considered and refused" - the exact failure the encode side already paid for and fixed with ESSBC7EncodeVerdict.
     enum ESSBC7Residency
     {
-        SSBC7_RES_NONE = 0,
-        SSBC7_RES_HIT_KNOWN,
-        SSBC7_RES_READING,
-        SSBC7_RES_RESIDENT,
-        SSBC7_RES_DECLINED
+        SSTBC7_RES_NONE = 0,
+        SSTBC7_RES_HIT_KNOWN,
+        SSTBC7_RES_READING,
+        SSTBC7_RES_RESIDENT,
+        SSTBC7_RES_DECLINED
     };
 
-    U8   ssBC7Residency() const           { return mSSBC7Residency; }
-    void ssBC7SetResidency(U8 state)      { mSSBC7Residency = state; }
-    U8   ssBC7DeclineReason() const       { return mSSBC7DeclineReason; }
+    U8   sstBC7Residency() const           { return mSSBC7Residency; }
+    void sstBC7SetResidency(U8 state)      { mSSBC7Residency = state; }
+    U8   sstBC7DeclineReason() const       { return mSSBC7DeclineReason; }
 
     // Out of line because it has to hand this texture's share of the live video-memory gauge back first. The ladder alone is not a safe key for that: a resident whose re-serve read fails passes through READING on its way to DECLINED, and keying the release on the ladder would miss it and drift the gauge upward for the rest of the session.
-    void ssBC7SetDeclined(U8 reason);
-    S32  ssBC7ServedDiscard() const       { return mSSBC7ServedDiscard; }
-    bool ssBC7IsResident() const          { return mSSBC7Residency == (U8)SSBC7_RES_RESIDENT && mGLTexturep.notNull() && mGLTexturep->getHasGLTexture(); }
+    void sstBC7SetDeclined(U8 reason);
+    S32  sstBC7ServedDiscard() const       { return mSSBC7ServedDiscard; }
+    bool sstBC7IsResident() const          { return mSSBC7Residency == (U8)SSTBC7_RES_RESIDENT && mGLTexturep.notNull() && mGLTexturep->getHasGLTexture(); }
 
     // Latched at construction time, not re-tested later: the read path sets an explicit format itself, after which getHasExplicitFormat() can no longer distinguish "the caller demanded a format" from "we chose BPTC".
-    void ssBC7LatchExplicitFormat()       { mSSBC7ExplicitFormat = true; }
-    bool ssBC7HadExplicitFormat() const   { return mSSBC7ExplicitFormat; }
+    void sstBC7LatchExplicitFormat()       { mSSBC7ExplicitFormat = true; }
+    bool sstBC7HadExplicitFormat() const   { return mSSBC7ExplicitFormat; }
 
     // True when any loaded callback wants the LLImageRaw itself. mNeedsImageRaw is private to the entry, so this is the only way to ask.
-    bool ssBC7NeedsRawCallback() const;
+    bool sstBC7NeedsRawCallback() const;
 
     // An uncompressed create is queued or already running for this texture. Both flags are needed: mCreatePending is the main-thread queue and mNeedsCreateTexture covers the LLImageGLThread route, which does the GL work on a worker and would otherwise be touching the same LLImageGL as a BC7 upload. Not const because LLAtomicBase's conversion operator is not.
-    bool ssBC7CreateInFlight()            { return mNeedsCreateTexture || mCreatePending; }
+    bool sstBC7CreateInFlight()            { return mNeedsCreateTexture || mCreatePending; }
 
     // Re-reads the alpha-mask verdict after an upload and dirties every face when it differs from the one the faces were built with; canRenderAsMask is baked into the pass assignment at genDrawInfo time, so a verdict that flips between discard levels reaches nothing without this. Main thread only. doc/viewer/alpha_mask_verdict.md
     void ssSyncAlphaMaskVerdict();
 
     // Uploads a stored BC7 mip prefix. Mirrors by hand what LLGLTexture::createGLTexture(discard, imageraw, ...) does around the raw overload, because there is no LLGLTexture wrapper for the data_hasmips form and processTextureStats divides by mTexelsPerImage.
     // <SS:Nexii/> Squeeze pick masks - `pick_mask` is the stored per-texel click mask for the FULL base level, or null for an opaque texture; installed on the LLImageGL after the compressed upload, which cannot build its own.
-    bool ssBC7UploadFromStore(const U8* data_in, S32 serve_discard, S32 full_width, S32 full_height, S32 src_components, S32 mip_count, bool alpha_is_mask,
+    bool sstBC7UploadFromStore(const U8* data_in, S32 serve_discard, S32 full_width, S32 full_height, S32 src_components, S32 mip_count, bool alpha_is_mask,
                               const U8* pick_mask = nullptr, U32 pick_mask_bytes = 0);
 
-    void ssBC7NoteResident(S32 served_discard, U32 bc7_bytes, U32 saved_bytes);
+    void sstBC7NoteResident(S32 served_discard, U32 bc7_bytes, U32 saved_bytes);
 
     // The RESIDENT to uncompressed-upgrade edge, made a declared transition rather than something the format guard in llimagegl.cpp discovers. `verdict` is an ESSBC7ServeVerdict, kept as a U8 so this header does not have to drag in ssbc7serve.h.
     //
     // drop_format is false for the raw-consumer edges, which merely ARRANGE for an uncompressed image to be fetched later. Dropping the format there would leave the format fields describing RGBA8 while the GL object still holds BPTC levels, and everything that reasons from the format - scaleDown above all - would then be reasoning about a texture that does not exist. The drop happens at addToCreateTexture, which every uncompressed upload actually passes through.
-    void ssBC7LeaveResidency(U8 verdict, const char* reason, bool drop_format = true);
+    void sstBC7LeaveResidency(U8 verdict, const char* reason, bool drop_format = true);
     // </SS:Nexii>
 
     bool mCreatePending = false;    // if true, this is in gTextureList.mCreateTextureList
@@ -494,7 +494,7 @@ private:
     void saveRawImage() ;
 
     // <SS:Nexii> Squeeze - the ONE place this texture's contribution to the live gauge is given back, keyed on the recorded byte counts rather than on the ladder state so that every route out of residency releases exactly once
-    void ssBC7ReleaseGauge();
+    void sstBC7ReleaseGauge();
     // </SS:Nexii>
 
 private:

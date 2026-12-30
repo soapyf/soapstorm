@@ -39,7 +39,7 @@
 //
 // The SCAN and the FUSED ENCODE run on the existing BC7Encode pool because both do blocking disk IO and hundreds of milliseconds of CPU, and because sharing the demand path's pool is what guarantees a backfill encode can never be scheduled ahead of a texture the user is looking at. The TICK and every network decision run on the MAIN thread, because gTextureList, gTeleportDisplay, the startup state and LLTextureFetch::createRequest are all main-thread affairs and because a promotion fetch has to be able to see the same "is the fetcher busy" answer the texture list itself acts on. Nothing here ever blocks either thread: every post is a tryPost whose refusal is a counted verdict, and the main thread's whole cost on a pass is a handful of map lookups.
 //
-// LOCK ORDERING, and why this engine does not disturb it. LLTextureCache holds mHeaderMutex across clearCorruptedCache, which calls purgeAllTextures, which takes SSBC7Store's locks - so mHeaderMutex before the store's locks is an ordering that already exists in the tree. This module never nests the two in either direction: ssProbeJ2C takes mHeaderMutex, releases it, and only then does the encode and the store append, so there is no path from a store lock into the header mutex and the existing order is left exactly as it was. The body read is likewise outside mHeaderMutex; the only thing held under it is the same single fixed-size entry read getHeaderCacheEntry already does from the cache thread.
+// LOCK ORDERING, and why this engine does not disturb it. LLTextureCache holds mHeaderMutex across clearCorruptedCache, which calls purgeAllTextures, which takes SSTBC7Store's locks - so mHeaderMutex before the store's locks is an ordering that already exists in the tree. This module never nests the two in either direction: ssProbeJ2C takes mHeaderMutex, releases it, and only then does the encode and the store append, so there is no path from a store lock into the header mutex and the existing order is left exactly as it was. The body read is likewise outside mHeaderMutex; the only thing held under it is the same single fixed-size entry read getHeaderCacheEntry already does from the cache thread.
 
 namespace
 {
@@ -57,11 +57,11 @@ namespace
         std::atomic<bool>   mNetworkEnabled{false};
         std::atomic<bool>   mShuttingDown{false};
 
-        SSBC7Store*         mStore{nullptr};
+        SSTBC7Store*         mStore{nullptr};
         LLTextureCache*     mCache{nullptr};    // resolved on the main thread at init, because a worker must never be the first toucher of a viewer global
 
         // ---- main thread only ----
-        SSBC7NetBudget      mBudget;
+        SSTBC7NetBudget      mBudget;
         F64                 mNextPassTime{0.0};
         F64                 mNextLogTime{0.0};
 
@@ -93,8 +93,8 @@ namespace
         // </SS:Nexii>
 
         // Atomic because a pool worker records its own verdicts - a fused encode that hit the pinned-bytes ceiling is an exit of this engine and has to be counted where the others are, not in a second tally nobody reads.
-        std::atomic<U32>    mVerdicts[SSBC7_PROMOTE_VERDICT_COUNT];
-        std::atomic<U32>    mLastVerdict{(U32)SSBC7_PROMOTE_IDLE_EMPTY};
+        std::atomic<U32>    mVerdicts[SSTBC7_PROMOTE_VERDICT_COUNT];
+        std::atomic<U32>    mLastVerdict{(U32)SSTBC7_PROMOTE_IDLE_EMPTY};
 
         std::atomic<bool>   mScanRunning{false};
         // <SS:Nexii/> Squeeze capacity-driven promotion - fused local encodes posted by this engine that no worker has started, and those a worker is inside. The first is what keeps a pass from posting the same spare capacity twice: work sitting in the queue is not busy yet, but it is spoken for.
@@ -117,7 +117,7 @@ namespace
         // An array of atomics cannot take a member initialiser, so the constructor is what keeps the tally at zero.
         PromoteState()
         {
-            for (U32 i = 0; i < SSBC7_PROMOTE_VERDICT_COUNT; ++i) mVerdicts[i] = 0;
+            for (U32 i = 0; i < SSTBC7_PROMOTE_VERDICT_COUNT; ++i) mVerdicts[i] = 0;
         }
     };
 
@@ -147,7 +147,7 @@ namespace
             {
                 if (c.mID == id) return;
             }
-            while (st->mNetCandidates.size() >= SSBC7_PROMOTE_NET_CANDIDATES)
+            while (st->mNetCandidates.size() >= SSTBC7_PROMOTE_NET_CANDIDATES)
             {
                 dropped  = st->mNetCandidates.front().mID;
                 did_drop = true;
@@ -163,7 +163,7 @@ namespace
 
         if (did_drop && (total_dropped == 1 || (total_dropped % 500) == 0))
         {
-            LL_WARNS("Squeeze") << "BC7 network candidate list is at its cap of " << SSBC7_PROMOTE_NET_CANDIDATES
+            LL_WARNS("Squeeze") << "BC7 network candidate list is at its cap of " << SSTBC7_PROMOTE_NET_CANDIDATES
                                 << ", so " << dropped << " was dropped to make room for " << id
                                 << " - " << total_dropped << " dropped this session, oldest first, and those partial textures will not be completed unless they are seen again" << LL_ENDL;
         }
@@ -177,21 +177,21 @@ namespace
     {
         {
             std::lock_guard<std::mutex> lock(st->mMutex);
-            if (st->mUpgradeSkip.size() < SSBC7_ADAPT_UPGRADE_SKIP_CAP) st->mUpgradeSkip.insert(id);
+            if (st->mUpgradeSkip.size() < SSTBC7_ADAPT_UPGRADE_SKIP_CAP) st->mUpgradeSkip.insert(id);
         }
         ++st->mUpgradeSkipped;
-        ssBC7AdaptiveNoteUpgradeFailed();
+        sstBC7AdaptiveNoteUpgradeFailed();
     }
     // </SS:Nexii>
 
     // <SS:Nexii> Squeeze adaptive quality - `quality` is the profile to encode at and `upgrade` says this is a re-encode of a record that already exists. The two are separate arguments rather than one, because the fill tier also has to name a profile and it is emphatically not superseding anything.
-    void promoteOneLocal(PromoteState* st, const LLUUID& id, SSBC7Quality quality, bool upgrade)
+    void promoteOneLocal(PromoteState* st, const LLUUID& id, SSTBC7Quality quality, bool upgrade)
     {
         // <SS:Nexii/> Squeeze adaptive quality - this function has nine exits, so the upgrade indicator is retired by a scope guard rather than by hand at each of them. An indicator that leaked would leave the overlay claiming an upgrade pass was running for the rest of the session.
         struct UpgradeMark
         {
             explicit UpgradeMark(bool on) : mOn(on) {}
-            ~UpgradeMark() { if (mOn) ssBC7AdaptiveNoteUpgradeRunning(false); }
+            ~UpgradeMark() { if (mOn) sstBC7AdaptiveNoteUpgradeRunning(false); }
             bool mOn;
         } upgrade_mark(upgrade);
 
@@ -204,11 +204,11 @@ namespace
             bool mOn;
         } local_mark(st, !upgrade);
 
-        if (ssBC7EncodeAbandonRequested()) { ssBC7EncodeUnclaim(id); return; }
+        if (sstBC7EncodeAbandonRequested()) { sstBC7EncodeUnclaim(id); return; }
 
         LLTextureCache* cache = st->mCache;
         // An upgrade never re-wants: the record already exists and is perfectly usable, so the want list - which is a list of textures with NO record - is the wrong place for it and putting it there would send the fill tier chasing something it already has.
-        if (!cache) { ssBC7EncodeUnclaim(id); if (!upgrade) ssBC7EncodeWant(id); return; }
+        if (!cache) { sstBC7EncodeUnclaim(id); if (!upgrade) sstBC7EncodeWant(id); return; }
 
         std::vector<U8> j2c_bytes;
         S32 have = 0, total = 0;
@@ -228,7 +228,7 @@ namespace
             LL_DEBUGS("Squeeze") << "BC7 local promotion of " << id << " gave up: "
                                  << LLTextureCache::ssJ2CProbeName(probe) << LL_ENDL;
             if (upgrade) noteUpgradeGaveUp(st, id);   // <SS:Nexii/> Squeeze adaptive quality - the commonest outcome by far once a cache has been cleared, and the one that must not be retried forever
-            ssBC7EncodeUnclaim(id);
+            sstBC7EncodeUnclaim(id);
             return;
         }
 
@@ -240,7 +240,7 @@ namespace
             ++st->mLocalDecodeFailed;
             LL_WARNS("Squeeze") << "BC7 local promotion of " << id << " could not parse the cached JPEG2000 header, so the texture keeps using the ordinary path" << LL_ENDL;
             if (upgrade) noteUpgradeGaveUp(st, id);   // <SS:Nexii/> Squeeze adaptive quality
-            ssBC7EncodeUnclaim(id);
+            sstBC7EncodeUnclaim(id);
             return;
         }
 
@@ -248,27 +248,27 @@ namespace
         const U32 height     = (U32)j2c->getHeight();
         const U32 components = (U32)j2c->getComponents();
 
-        if (!ssBC7EncodeGeometryOK(width, height, components))
+        if (!sstBC7EncodeGeometryOK(width, height, components))
         {
             // Not a failure and not worth re-trying: the same texture would be refused identically every pass, so it leaves the want list for good and is counted where a person can see it.
             ++st->mLocalGeometry;
             LL_DEBUGS("Squeeze") << "BC7 local promotion of " << id << " declined on geometry: " << width << "x" << height
                                  << " with " << components << " components" << LL_ENDL;
             if (upgrade) noteUpgradeGaveUp(st, id);   // <SS:Nexii/> Squeeze adaptive quality - a stored record whose source no longer passes the geometry gate is a build-to-build change, and asking again every pass would not resolve it
-            ssBC7EncodeUnclaim(id);
+            sstBC7EncodeUnclaim(id);
             return;
         }
 
         const S64 raw_bytes = (S64)width * (S64)height * (S64)components;
 
         // Reserved BEFORE the raw is allocated, because the reservation exists to bound exactly these bytes. The shared budget is the demand path's, so a promotion decode can never push total pinned memory past the one ceiling the whole tier has.
-        if (!ssBC7EncodeReserveBytes(raw_bytes))
+        if (!sstBC7EncodeReserveBytes(raw_bytes))
         {
             ++st->mBackpressure;
-            record(st, SSBC7_PROMOTE_DECLINE_BACKPRESSURE);
-            ssBC7EncodeUnclaim(id);
+            record(st, SSTBC7_PROMOTE_DECLINE_BACKPRESSURE);
+            sstBC7EncodeUnclaim(id);
             // <SS:Nexii/> Squeeze adaptive quality - NOT written off and NOT re-wanted. The pinned-bytes ceiling is a passing condition, so the next idle pass simply finds this record still below target and picks it up again; writing it off here would abandon a repairable texture over a moment of memory pressure.
-            if (!upgrade) ssBC7EncodeWant(id);
+            if (!upgrade) sstBC7EncodeWant(id);
             return;
         }
 
@@ -280,7 +280,7 @@ namespace
             if (raw->getData() && j2c->decode(raw.get(), 0.f)
                 && (U32)raw->getWidth() == width && (U32)raw->getHeight() == height && raw->getData())
             {
-                stored = ssBC7EncodeAndStore(id, raw, quality, upgrade);
+                stored = sstBC7EncodeAndStore(id, raw, quality, upgrade);
                 if (!stored) ++st->mLocalEncodeFailed;
             }
             else
@@ -291,8 +291,8 @@ namespace
             }
         }
 
-        ssBC7EncodeReleaseBytes(raw_bytes);
-        ssBC7EncodeUnclaim(id);
+        sstBC7EncodeReleaseBytes(raw_bytes);
+        sstBC7EncodeUnclaim(id);
 
         // <SS:Nexii> Squeeze adaptive quality - an upgrade that reached the store is counted by the store itself, since it is the only thing that can tell a real supersede from a re-encode the append refused for not being an improvement. An upgrade that did NOT reach the store is written off here, because the same J2C would produce the same refusal on every later pass.
         if (upgrade)
@@ -310,7 +310,7 @@ namespace
     // The store walk happens HERE rather than on the main thread because it touches every live record, and half a millisecond is nothing on a background worker and is a visible thing to hand the frame thread every two seconds.
     void runUpgrade(PromoteState* st)
     {
-        const SSBC7Quality target = ssBC7AdaptiveUpgradeTarget();
+        const SSTBC7Quality target = sstBC7AdaptiveUpgradeTarget();
 
         std::vector<LLUUID> batch;
         U32 remaining = 0;
@@ -319,41 +319,41 @@ namespace
         {
             // st->mMutex is held across the store's index walk, which is the one place in this engine it is held for longer than a few microseconds. The only contenders are pool workers recording network candidates or writing off an upgrade, and blocking one of those briefly is cheaper than keeping a second copy of the write-off list in step. The store's own map lock is taken INSIDE this one and never the other way about, which is the whole of the ordering.
             std::lock_guard<std::mutex> lock(st->mMutex);
-            st->mStore->takeUpgradeCandidates((U8)target, SSBC7_ADAPT_UPGRADE_PER_PASS, st->mUpgradeSkip, batch, remaining);
+            st->mStore->takeUpgradeCandidates((U8)target, SSTBC7_ADAPT_UPGRADE_PER_PASS, st->mUpgradeSkip, batch, remaining);
         }
 
         size_t posted = 0;
         for (const LLUUID& id : batch)
         {
-            if (ssBC7EncodeAbandonRequested() || st->mShuttingDown.load()) break;
-            if (!ssBC7EncodeClaim(id)) continue;   // the demand path or the fill tier owns this uuid right now, and losing the claim is not a failure
+            if (sstBC7EncodeAbandonRequested() || st->mShuttingDown.load()) break;
+            if (!sstBC7EncodeClaim(id)) continue;   // the demand path or the fill tier owns this uuid right now, and losing the claim is not a failure
 
             PromoteState* cap = st;
             const LLUUID  cid = id;
             // Raised BEFORE the post and lowered inside promoteOneLocal, so the indicator covers the re-encode itself rather than only the scan that found it. Lowered again here on a refusal, because an item that was never posted will never lower it.
-            ssBC7AdaptiveNoteUpgradeRunning(true);
-            if (ssBC7EncodeTryPost([cap, cid, target]() { promoteOneLocal(cap, cid, target, true); }))
+            sstBC7AdaptiveNoteUpgradeRunning(true);
+            if (sstBC7EncodeTryPost([cap, cid, target]() { promoteOneLocal(cap, cid, target, true); }))
             {
                 ++posted;
             }
             else
             {
-                ssBC7AdaptiveNoteUpgradeRunning(false);
+                sstBC7AdaptiveNoteUpgradeRunning(false);
                 // A full queue means the demand path is busy, which is the one condition under which redoing old work should give way entirely. Unwound and simply not retried this pass.
                 ++st->mPostRefused;
-                ssBC7EncodeUnclaim(id);
+                sstBC7EncodeUnclaim(id);
             }
         }
 
         if (posted)
         {
             st->mUpgradesPosted += (U32)posted;
-            LL_DEBUGS("Squeeze") << "BC7 upgrade pass posted " << posted << " re-encodes at " << ssBC7QualityName(target)
+            LL_DEBUGS("Squeeze") << "BC7 upgrade pass posted " << posted << " re-encodes at " << sstBC7QualityName(target)
                                  << ", " << remaining << " records still below it" << LL_ENDL;
         }
 
         st->mUpgradeRunning.store(false);
-        ssBC7AdaptiveNoteUpgradeRunning(false);
+        sstBC7AdaptiveNoteUpgradeRunning(false);
     }
     // </SS:Nexii>
 
@@ -362,17 +362,17 @@ namespace
     void runScan(PromoteState* st, size_t budget)
     {
         std::vector<LLUUID> batch;
-        ssBC7EncodeTakeWanted(llmax(SSBC7_PROMOTE_SCAN_BATCH, budget * 4), batch);
+        sstBC7EncodeTakeWanted(llmax(SSTBC7_PROMOTE_SCAN_BATCH, budget * 4), batch);
 
         size_t posted = 0;
         std::vector<U8> unused;
 
         for (const LLUUID& id : batch)
         {
-            if (ssBC7EncodeAbandonRequested() || st->mShuttingDown.load())
+            if (sstBC7EncodeAbandonRequested() || st->mShuttingDown.load())
             {
                 // Everything not yet looked at goes back, so a quit costs the pass and not the population.
-                ssBC7EncodeWant(id);
+                sstBC7EncodeWant(id);
                 continue;
             }
 
@@ -386,7 +386,7 @@ namespace
             if (posted >= budget)
             {
                 // Every spare worker has been given something, so the rest of the batch goes back rather than being probed and then thrown away. Probing costs a header read each and the answer would be stale by the next pass anyway.
-                ssBC7EncodeWant(id);
+                sstBC7EncodeWant(id);
                 continue;
             }
 
@@ -399,7 +399,7 @@ namespace
             {
                 case LLTextureCache::SS_J2C_PROBE_COMPLETE:
                 {
-                    if (!ssBC7EncodeClaim(id))
+                    if (!sstBC7EncodeClaim(id))
                     {
                         // Another worker already owns this uuid; the claim is the plain-uuid dedupe and losing it is not a failure.
                         ++st->mLocalAlready;
@@ -409,7 +409,7 @@ namespace
                     const LLUUID  cid = id;
                     // <SS:Nexii/> Squeeze adaptive quality - the profile is read on the WORKER at the moment the encode starts, not captured here, so a fill encode that sat in the queue while the controller changed its mind is written at the profile that is current when it actually runs.
                     ++st->mLocalQueued;   // <SS:Nexii/> Squeeze capacity-driven promotion - counted BEFORE the post so a tick that runs between the post and the worker's pickup cannot see the slot as free
-                    if (ssBC7EncodeTryPost([cap, cid]() { promoteOneLocal(cap, cid, ssBC7AdaptiveQualityNow(), false); }))
+                    if (sstBC7EncodeTryPost([cap, cid]() { promoteOneLocal(cap, cid, sstBC7AdaptiveQualityNow(), false); }))
                     {
                         ++posted;
                     }
@@ -418,8 +418,8 @@ namespace
                         // tryPost refuses when the shared queue is full, which means the demand path is busy - the one condition under which backfill should give way. Unwound completely and retried next pass.
                         --st->mLocalQueued;
                         ++st->mPostRefused;
-                        ssBC7EncodeUnclaim(id);
-                        ssBC7EncodeWant(id);
+                        sstBC7EncodeUnclaim(id);
+                        sstBC7EncodeWant(id);
                     }
                     break;
                 }
@@ -448,7 +448,7 @@ namespace
 
                 case LLTextureCache::SS_J2C_PROBE_RACED:
                     ++st->mProbeRaced;
-                    ssBC7EncodeWant(id);
+                    sstBC7EncodeWant(id);
                     break;
 
                 default:
@@ -458,7 +458,7 @@ namespace
         }
 
         ++st->mScans;
-        if (posted) record(st, SSBC7_PROMOTE_RAN_LOCAL);
+        if (posted) record(st, SSTBC7_PROMOTE_RAN_LOCAL);
         st->mScanRunning.store(false);
     }
 
@@ -467,21 +467,21 @@ namespace
     // The number of cores with nothing to do: pool width, minus workers inside an encode at this instant (demand path and this engine alike), minus the fused encodes this engine has already posted that no worker has reached. The last term is what stops two passes a quarter second apart from filling the same idle worker twice. The scan itself briefly occupies a worker while it probes the cache, which is not subtracted because it is over in milliseconds and the encodes it posts queue behind it anyway.
     S32 spareWorkers(PromoteState* st)
     {
-        const S32 width = ssBC7EncodePoolWidth();
+        const S32 width = sstBC7EncodePoolWidth();
         if (width <= 0) return 0;
-        return width - ssBC7AdaptiveBusyWorkersNow() - llmax(0, st->mLocalQueued.load());
+        return width - sstBC7AdaptiveBusyWorkersNow() - llmax(0, st->mLocalQueued.load());
     }
 
     // Whether the adaptive controller is content, which is the system-stress signal: it measures what the pool is ACHIEVING against what is waiting, and other load on the machine shows up there as falling throughput exactly as texture volume does. HEADROOM is "keeping up easily" and the full spare count is offered. STEPPED_DOWN means the controller has positively found the machine behind, and nothing is added. HOLDING is the dead band - not behind, not comfortably ahead - and gets a trickle of ONE, which keeps fresh throughput samples flowing to the controller so it can decide; refusing outright there would let a stale measurement freeze the engine for as long as the measurement stayed stale. NO_DATA, PINNED and NO_BACKEND have no verdict to offer, so the spare count alone decides.
     S32 controllerBudget(S32 spare, ESSBC7PromoteVerdict& out_decline)
     {
-        const SSBC7AdaptiveStats a = ssBC7AdaptiveStatsNow();
+        const SSTBC7AdaptiveStats a = sstBC7AdaptiveStatsNow();
         switch ((ESSBC7AdaptReason)a.mReason)
         {
-            case SSBC7_ADAPT_STEPPED_DOWN:
-                out_decline = SSBC7_PROMOTE_DECLINE_NOT_KEEPING_UP;
+            case SSTBC7_ADAPT_STEPPED_DOWN:
+                out_decline = SSTBC7_PROMOTE_DECLINE_NOT_KEEPING_UP;
                 return 0;
-            case SSBC7_ADAPT_HOLDING:
+            case SSTBC7_ADAPT_HOLDING:
                 return llmin(spare, 1);
             default:
                 return spare;
@@ -494,40 +494,40 @@ namespace
     // Everything that has to be true before a single byte of the user's bandwidth is spent on a texture they are not looking at. Each answer is a named verdict, so a log line can say WHICH of them is holding the engine back rather than reporting a silent nothing.
     ESSBC7PromoteVerdict networkGate(PromoteState* st)
     {
-        if (!st->mNetworkEnabled.load())                                    return SSBC7_PROMOTE_DECLINE_NET_OFF;
+        if (!st->mNetworkEnabled.load())                                    return SSTBC7_PROMOTE_DECLINE_NET_OFF;
         // Login state is checked BEFORE the agent's teleport state, so nothing here reads gAgent until there is a session for it to describe.
-        if (gDisconnected || LLStartUp::getStartupState() != STATE_STARTED) return SSBC7_PROMOTE_DECLINE_NET_LOGIN;
-        if (gTeleportDisplay || gAgent.getTeleportState() != LLAgent::TELEPORT_NONE) return SSBC7_PROMOTE_DECLINE_NET_TELEPORT;
+        if (gDisconnected || LLStartUp::getStartupState() != STATE_STARTED) return SSTBC7_PROMOTE_DECLINE_NET_LOGIN;
+        if (gTeleportDisplay || gAgent.getTeleportState() != LLAgent::TELEPORT_NONE) return SSTBC7_PROMOTE_DECLINE_NET_TELEPORT;
         // <SS:Nexii> No whole-session ceiling and no bytes-per-second bucket. Three bounds already exist and each is the RIGHT shape: the want list empties, so the work is finite by construction; the store budget caps what can be kept; and the foreground check below plus the in-flight limit stop this competing with the user. A fourth bound expressed in total bytes only ever fires on the user who left the viewer running longest, which is precisely the user it should be helping.
         //
         // Pacing is not this module's job either. Texture fetches go out through the AP_TEXTURE HTTP policy class, which already limits connections and pipelining depth for the whole viewer, so a byte bucket layered on top does not protect the connection - it just makes this slower than every other fetch the viewer makes.
-        if (st->mNetInFlight.size() >= (size_t)ssBC7PromoteMaxInFlight())   return SSBC7_PROMOTE_DECLINE_NET_IN_FLIGHT;
+        if (st->mNetInFlight.size() >= (size_t)sstBC7PromoteMaxInFlight())   return SSTBC7_PROMOTE_DECLINE_NET_IN_FLIGHT;
 
         LLTextureFetch* fetcher = LLAppViewer::getTextureFetch();
-        if (!fetcher) return SSBC7_PROMOTE_DECLINE_NET_LOGIN;
+        if (!fetcher) return SSTBC7_PROMOTE_DECLINE_NET_LOGIN;
 
         // FOREGROUND ALWAYS WINS. llviewertexturelist.cpp:924 treats zero outstanding requests as "the fetcher is idle"; a small allowance is kept only because a single lingering DONE worker would otherwise switch the engine off for a whole session. Our own requests are subtracted so the engine cannot mistake its own work for the user's.
         const S32 outstanding = fetcher->getNumRequests() - (S32)st->mNetInFlight.size();
-        if (outstanding > SSBC7_PROMOTE_FETCH_IDLE_MAX) return SSBC7_PROMOTE_DECLINE_NET_BUSY;
+        if (outstanding > SSTBC7_PROMOTE_FETCH_IDLE_MAX) return SSTBC7_PROMOTE_DECLINE_NET_BUSY;
 
-        return SSBC7_PROMOTE_RAN_NETWORK;
+        return SSTBC7_PROMOTE_RAN_NETWORK;
     }
 
     // <SS:Nexii> Squeeze adaptive quality - whether the third tier may run at all, given how tier (b) ended. The three refusals that mean THE USER IS BUSY block it; every other outcome, including network promotion simply being switched off, leaves the machine idle and is exactly when old records should be improved. Reported as a reason rather than a bare bool so the log line names which half said no.
     bool upgradeMayRun(PromoteState* st, ESSBC7PromoteVerdict gate)
     {
-        if (gate == SSBC7_PROMOTE_DECLINE_NET_BUSY
-            || gate == SSBC7_PROMOTE_DECLINE_NET_TELEPORT
-            || gate == SSBC7_PROMOTE_DECLINE_NET_LOGIN)
+        if (gate == SSTBC7_PROMOTE_DECLINE_NET_BUSY
+            || gate == SSTBC7_PROMOTE_DECLINE_NET_TELEPORT
+            || gate == SSTBC7_PROMOTE_DECLINE_NET_LOGIN)
         {
             return false;
         }
 
         std::string reason;
-        if (!ssBC7AdaptiveUpgradeAllowed(reason))
+        if (!sstBC7AdaptiveUpgradeAllowed(reason))
         {
             // Once, not every two seconds. The commonest case by far is the setting being off, which is a standing condition and not an event.
-            if (st->mVerdicts[SSBC7_PROMOTE_IDLE_EMPTY].load() == 1)
+            if (st->mVerdicts[SSTBC7_PROMOTE_IDLE_EMPTY].load() == 1)
             {
                 LL_INFOS("Squeeze") << "BC7 idle re-encode of old records is standing by: " << reason << LL_ENDL;
             }
@@ -562,7 +562,7 @@ namespace
         // Already known to be unencodable, so completing it would spend bandwidth for a record that could never be written. Dimensions are only trusted once they are known.
         const S32 w = tex->getFullWidth();
         const S32 h = tex->getFullHeight();
-        if (w > 0 && h > 0 && !ssBC7EncodeGeometryOK((U32)w, (U32)h, (U32)llmax(1, (S32)tex->getComponents())))
+        if (w > 0 && h > 0 && !sstBC7EncodeGeometryOK((U32)w, (U32)h, (U32)llmax(1, (S32)tex->getComponents())))
         {
             ++st->mNetNoTarget;
             return false;
@@ -654,11 +654,11 @@ namespace
                                      << ", record " << (got_record ? "stored" : "not stored") << LL_ENDL;
                 retire = true;
             }
-            else if ((now - req.mStarted) > (F64)SSBC7_PROMOTE_NET_TIMEOUT_SECS)
+            else if ((now - req.mStarted) > (F64)SSTBC7_PROMOTE_NET_TIMEOUT_SECS)
             {
                 ++st->mNetTimedOut;
                 LL_DEBUGS("Squeeze") << "BC7 network promotion of " << req.mID << " gave up after "
-                                     << SSBC7_PROMOTE_NET_TIMEOUT_SECS << " seconds and its request was cancelled" << LL_ENDL;
+                                     << SSTBC7_PROMOTE_NET_TIMEOUT_SECS << " seconds and its request was cancelled" << LL_ENDL;
                 retire = true;
             }
 
@@ -683,7 +683,7 @@ namespace
     void reArmFreshlyStored(PromoteState* st)
     {
         std::vector<LLUUID> fresh;
-        ssBC7EncodeTakeFreshlyStored(fresh);
+        sstBC7EncodeTakeFreshlyStored(fresh);
         if (fresh.empty()) return;
 
         for (const LLUUID& id : fresh)
@@ -691,11 +691,11 @@ namespace
             LLViewerFetchedTexture* tex = gTextureList.findImage(id, TEX_LIST_STANDARD);
             if (!tex) continue;
 
-            if (tex->ssBC7Residency() == (U8)LLViewerFetchedTexture::SSBC7_RES_DECLINED
-                && tex->ssBC7DeclineReason() == (U8)SSBC7_SERVE_DECLINE_NO_RECORD)
+            if (tex->sstBC7Residency() == (U8)LLViewerFetchedTexture::SSTBC7_RES_DECLINED
+                && tex->sstBC7DeclineReason() == (U8)SSTBC7_SERVE_DECLINE_NO_RECORD)
             {
                 // Back to NONE and nothing further: the safety-net probe at the top of updateFetch is what re-examines it, so every exclusion is re-tested by the code that owns them rather than duplicated here.
-                tex->ssBC7SetResidency((U8)LLViewerFetchedTexture::SSBC7_RES_NONE);
+                tex->sstBC7SetResidency((U8)LLViewerFetchedTexture::SSTBC7_RES_NONE);
                 ++st->mReArmed;
             }
         }
@@ -704,22 +704,22 @@ namespace
 
 // ---------------------------------------------------------------------------
 
-void ssBC7PromoteInit()
+void sstBC7PromoteInit()
 {
     if (state()) return;
 
     PromoteState* st = new PromoteState();
-    st->mStore = SSBC7Store::getInstance();
+    st->mStore = SSTBC7Store::getInstance();
     st->mCache = LLAppViewer::getTextureCache();
     s_state.store(st, std::memory_order_release);
 
-    ssBC7PromoteRefreshPolicy();
+    sstBC7PromoteRefreshPolicy();
 }
 
-// <SS:Nexii> Four outstanding fetches per encode worker, which is what it takes to keep them fed given that a fetch costs several times what an encode does. Read live so raising SSSqueezeEncodeThreads raises this with it.
-S32 ssBC7PromoteMaxInFlight()
+// <SS:Nexii> Four outstanding fetches per encode worker, which is what it takes to keep them fed given that a fetch costs several times what an encode does. Read live so raising SSTSqueezeEncodeThreads raises this with it.
+S32 sstBC7PromoteMaxInFlight()
 {
-    S32 workers = (S32)gSavedSettings.getU32("SSSqueezeEncodeThreads");
+    S32 workers = (S32)gSavedSettings.getU32("SSTSqueezeEncodeThreads");
     if (workers <= 0)
     {
         const unsigned hw = std::thread::hardware_concurrency();
@@ -728,26 +728,26 @@ S32 ssBC7PromoteMaxInFlight()
     return llclamp(workers * 4, 8, 48);
 }
 
-void ssBC7PromoteRefreshPolicy()
+void sstBC7PromoteRefreshPolicy()
 {
     PromoteState* st = state();
     if (!st) return;
 
-    st->mEnabled        = gSavedSettings.getBOOL("SSSqueezeEnabled") && gSavedSettings.getBOOL("SSSqueezePromote");
-    st->mNetworkEnabled = gSavedSettings.getBOOL("SSSqueezeNetworkPromote");
+    st->mEnabled        = gSavedSettings.getBOOL("SSTSqueezeEnabled") && gSavedSettings.getBOOL("SSTSqueezePromote");
+    st->mNetworkEnabled = gSavedSettings.getBOOL("SSTSqueezeNetworkPromote");
 
     if (!st->mCache) st->mCache = LLAppViewer::getTextureCache();
 
     LL_INFOS("Squeeze") << "BC7 promotion policy: engine " << (st->mEnabled.load() ? "on" : "off")
                         << ", network completion " << (st->mNetworkEnabled.load() ? "on" : "off")
-                        << ", up to " << ssBC7PromoteMaxInFlight()
+                        << ", up to " << sstBC7PromoteMaxInFlight()
                         << " continuation fetches at a time, paced by the texture HTTP policy class like every other fetch" << LL_ENDL;
 }
 
-void ssBC7PromoteTick()
+void sstBC7PromoteTick()
 {
-    // <SS:Nexii> Squeeze region manifests - driven from here rather than from a new hook in llviewerregion.cpp, because this is already a main-thread tick and gAgent already knows which region the agent is in, so detecting the change costs one comparison and adds no stock surface at all. It sits ABOVE every gate below on purpose: manifests have their own setting and must not be switched off by SSSqueezePromote.
-    ssBC7ManifestTick();
+    // <SS:Nexii> Squeeze region manifests - driven from here rather than from a new hook in llviewerregion.cpp, because this is already a main-thread tick and gAgent already knows which region the agent is in, so detecting the change costs one comparison and adds no stock surface at all. It sits ABOVE every gate below on purpose: manifests have their own setting and must not be switched off by SSTSqueezePromote.
+    sstBC7ManifestTick();
     // </SS:Nexii>
 
     PromoteState* st = state();
@@ -755,7 +755,7 @@ void ssBC7PromoteTick()
 
     const F64 now = LLTimer::getElapsedSeconds();
     if (now < st->mNextPassTime) return;
-    st->mNextPassTime = now + (F64)SSBC7_PROMOTE_TICK_SECONDS;
+    st->mNextPassTime = now + (F64)SSTBC7_PROMOTE_TICK_SECONDS;
 
     st->mBudget.advance(now);
 
@@ -767,22 +767,22 @@ void ssBC7PromoteTick()
     if (now >= st->mNextLogTime)
     {
         st->mNextLogTime = now + 120.0;
-        LL_INFOS("Squeeze") << ssBC7PromoteMetricsString() << LL_ENDL;
+        LL_INFOS("Squeeze") << sstBC7PromoteMetricsString() << LL_ENDL;
         // <SS:Nexii/> Squeeze adaptive quality - written on the same slow tick rather than from a timer of its own, so a quiet session still leaves one honest statement of what the controller measured and chose, next to the engine whose backlog it was choosing against.
-        LL_INFOS("Squeeze") << ssBC7AdaptiveMetricsString() << LL_ENDL;
+        LL_INFOS("Squeeze") << sstBC7AdaptiveMetricsString() << LL_ENDL;
     }
 
     if (!st->mEnabled.load())
     {
-        record(st, SSBC7_PROMOTE_DECLINE_OFF);
+        record(st, SSTBC7_PROMOTE_DECLINE_OFF);
         return;
     }
 
     std::string reason;
-    if (!ssBC7EncodeGateReady(reason))
+    if (!sstBC7EncodeGateReady(reason))
     {
-        record(st, SSBC7_PROMOTE_DECLINE_NOT_READY);
-        if (st->mVerdicts[SSBC7_PROMOTE_DECLINE_NOT_READY].load() == 1)
+        record(st, SSTBC7_PROMOTE_DECLINE_NOT_READY);
+        if (st->mVerdicts[SSTBC7_PROMOTE_DECLINE_NOT_READY].load() == 1)
         {
             // Once, not every two seconds: this is usually a startup condition that resolves itself, and the count carries the rest of the story.
             LL_INFOS("Squeeze") << "BC7 promotion is standing by: " << reason << LL_ENDL;
@@ -793,26 +793,26 @@ void ssBC7PromoteTick()
     // Filling a store that is already over the user's budget only makes eviction drop something else, so the engine stops rather than spending CPU and bandwidth to churn the cache.
     if (st->mStore && st->mStore->budgetBytes() > 0 && st->mStore->allocatedBytes() > st->mStore->budgetBytes())
     {
-        record(st, SSBC7_PROMOTE_DECLINE_STORE_FULL);
+        record(st, SSTBC7_PROMOTE_DECLINE_STORE_FULL);
         return;
     }
 
     // THE IDLE RULE, and the answer to the question this engine exists for. Backfill runs only when the demand path has nothing in flight, so a texture the user is looking at is never behind a promotion encode in the shared queue.
-    if (ssBC7EncodePendingCount() > 0)
+    if (sstBC7EncodePendingCount() > 0)
     {
-        record(st, SSBC7_PROMOTE_DECLINE_POOL_BUSY);
+        record(st, SSTBC7_PROMOTE_DECLINE_POOL_BUSY);
         return;
     }
 
     // ---- TIER (a): free work first, always ----
-    if (ssBC7EncodeWantListSize() > 0)
+    if (sstBC7EncodeWantListSize() > 0)
     {
         // <SS:Nexii> Squeeze capacity-driven promotion - while there is work waiting the pass cadence is the FOLLOW-UP interval, not the idle one: a worker that finishes should be refilled within a frame or two, and the cost of looking is an atomic read and a size. The idle interval set at the top of the tick is left in place only by the exits that found nothing to do.
-        st->mNextPassTime = now + SSBC7_PROMOTE_FOLLOWUP_SECONDS;
+        st->mNextPassTime = now + SSTBC7_PROMOTE_FOLLOWUP_SECONDS;
 
         if (st->mScanRunning.load())
         {
-            record(st, SSBC7_PROMOTE_DECLINE_SCAN_RUNNING);
+            record(st, SSTBC7_PROMOTE_DECLINE_SCAN_RUNNING);
             return;
         }
 
@@ -820,10 +820,10 @@ void ssBC7PromoteTick()
         const S32 spare = spareWorkers(st);
         if (spare <= 0)
         {
-            record(st, SSBC7_PROMOTE_DECLINE_NO_SPARE_WORKER);
+            record(st, SSTBC7_PROMOTE_DECLINE_NO_SPARE_WORKER);
             return;
         }
-        ESSBC7PromoteVerdict decline = SSBC7_PROMOTE_DECLINE_NOT_KEEPING_UP;
+        ESSBC7PromoteVerdict decline = SSTBC7_PROMOTE_DECLINE_NOT_KEEPING_UP;
         const S32 budget = controllerBudget(spare, decline);
         if (budget <= 0)
         {
@@ -834,15 +834,15 @@ void ssBC7PromoteTick()
         st->mScanRunning.store(true);
         PromoteState* cap = st;
         const size_t cap_budget = (size_t)budget;
-        if (ssBC7EncodeTryPost([cap, cap_budget]() { runScan(cap, cap_budget); }))
+        if (sstBC7EncodeTryPost([cap, cap_budget]() { runScan(cap, cap_budget); }))
         {
-            record(st, SSBC7_PROMOTE_RAN_SCAN);
+            record(st, SSTBC7_PROMOTE_RAN_SCAN);
         }
         else
         {
             st->mScanRunning.store(false);
             ++st->mPostRefused;
-            record(st, SSBC7_PROMOTE_DECLINE_POST_FAILED);
+            record(st, SSTBC7_PROMOTE_DECLINE_POST_FAILED);
         }
         // </SS:Nexii>
         return;
@@ -852,9 +852,9 @@ void ssBC7PromoteTick()
     const ESSBC7PromoteVerdict gate = networkGate(st);
 
     bool issued = false;
-    if (gate == SSBC7_PROMOTE_RAN_NETWORK)
+    if (gate == SSTBC7_PROMOTE_RAN_NETWORK)
     {
-        while (st->mNetInFlight.size() < (size_t)ssBC7PromoteMaxInFlight())
+        while (st->mNetInFlight.size() < (size_t)sstBC7PromoteMaxInFlight())
         {
             NetCandidate cand;
             {
@@ -869,7 +869,7 @@ void ssBC7PromoteTick()
 
         if (issued)
         {
-            record(st, SSBC7_PROMOTE_RAN_NETWORK);
+            record(st, SSTBC7_PROMOTE_RAN_NETWORK);
             return;
         }
     }
@@ -887,33 +887,33 @@ void ssBC7PromoteTick()
     // Deliberately NOT run when the gate said the user is actively doing something. The pool being free is not the same as the machine being calm: a teleport arrival has an idle encode pool for the second before the textures land, and spending that second on old records is how a backfill ends up in front of the thing the user is looking at.
     if (upgradeMayRun(st, gate) && !st->mUpgradeRunning.exchange(true))
     {
-        ssBC7AdaptiveNoteUpgradeRunning(true);
+        sstBC7AdaptiveNoteUpgradeRunning(true);
 
         PromoteState* cap = st;
-        if (ssBC7EncodeTryPost([cap]() { runUpgrade(cap); }))
+        if (sstBC7EncodeTryPost([cap]() { runUpgrade(cap); }))
         {
-            record(st, SSBC7_PROMOTE_RAN_UPGRADE);
+            record(st, SSTBC7_PROMOTE_RAN_UPGRADE);
             return;
         }
 
         st->mUpgradeRunning.store(false);
-        ssBC7AdaptiveNoteUpgradeRunning(false);
+        sstBC7AdaptiveNoteUpgradeRunning(false);
         ++st->mPostRefused;
-        record(st, SSBC7_PROMOTE_DECLINE_POST_FAILED);
+        record(st, SSTBC7_PROMOTE_DECLINE_POST_FAILED);
         return;
     }
     // </SS:Nexii>
 
-    if (gate != SSBC7_PROMOTE_RAN_NETWORK)
+    if (gate != SSTBC7_PROMOTE_RAN_NETWORK)
     {
         record(st, gate);
         return;
     }
 
-    record(st, candidates_left ? SSBC7_PROMOTE_DECLINE_NET_NO_TARGET : SSBC7_PROMOTE_IDLE_EMPTY);
+    record(st, candidates_left ? SSTBC7_PROMOTE_DECLINE_NET_NO_TARGET : SSTBC7_PROMOTE_IDLE_EMPTY);
 }
 
-void ssBC7PromoteBeginShutdown()
+void sstBC7PromoteBeginShutdown()
 {
     PromoteState* st = state();
     if (!st) return;
@@ -921,7 +921,7 @@ void ssBC7PromoteBeginShutdown()
     st->mShuttingDown = true;
 }
 
-void ssBC7PromoteShutdown()
+void sstBC7PromoteShutdown()
 {
     PromoteState* st = state();
     if (!st) return;
@@ -939,25 +939,25 @@ void ssBC7PromoteShutdown()
     st->mNetAbandoned += (U32)st->mNetInFlight.size();
     st->mNetInFlight.clear();
 
-    LL_INFOS("Squeeze") << "BC7 promotion stopped. " << ssBC7PromoteMetricsString() << LL_ENDL;
+    LL_INFOS("Squeeze") << "BC7 promotion stopped. " << sstBC7PromoteMetricsString() << LL_ENDL;
 }
 
-SSBC7PromoteStats ssBC7PromoteStatsNow()
+SSTBC7PromoteStats sstBC7PromoteStatsNow()
 {
-    SSBC7PromoteStats out;
+    SSTBC7PromoteStats out;
 
     PromoteState* st = state();
     if (!st) return out;
 
     out.mLocalPromoted    = st->mLocalPromoted.load();
     out.mNetworkCompleted = st->mNetCompleted;
-    out.mWaiting          = (U32)ssBC7EncodeWantListSize();
+    out.mWaiting          = (U32)sstBC7EncodeWantListSize();
     out.mNetInFlight      = (U32)st->mNetInFlight.size();
     out.mNetIssued        = st->mNetIssued;
     out.mNetBytesSpent    = st->mBudget.spentTotal();
     out.mNetBytesCap      = st->mBudget.sessionCap();
     out.mLastVerdict      = st->mLastVerdict.load();
-    // <SS:Nexii/> Squeeze adaptive quality - the third tier's activity. What is LEFT to upgrade lives in SSBC7AdaptiveStats, which reads the store's incremental histogram rather than counting anything here.
+    // <SS:Nexii/> Squeeze adaptive quality - the third tier's activity. What is LEFT to upgrade lives in SSTBC7AdaptiveStats, which reads the store's incremental histogram rather than counting anything here.
     out.mUpgradesPosted   = st->mUpgradesPosted.load();
     out.mUpgradeSkipped   = st->mUpgradeSkipped.load();
     out.mLocalQueued      = (U32)llmax(0, st->mLocalQueued.load());    // <SS:Nexii/> Squeeze capacity-driven promotion
@@ -970,22 +970,22 @@ SSBC7PromoteStats ssBC7PromoteStatsNow()
         cand_dropped = st->mNetCandidatesDropped;
         out.mNetCandidates = (U32)st->mNetCandidates.size();
     }
-    out.mWantDropped = ssBC7EncodeWantDroppedTotal() + cand_dropped;
+    out.mWantDropped = sstBC7EncodeWantDroppedTotal() + cand_dropped;
     return out;
 }
 
-std::string ssBC7PromoteMetricsString()
+std::string sstBC7PromoteMetricsString()
 {
     PromoteState* st = state();
     if (!st) return "BC7 promotion not started";
 
     std::string verdicts;
-    for (U32 i = 0; i < SSBC7_PROMOTE_VERDICT_COUNT; ++i)
+    for (U32 i = 0; i < SSTBC7_PROMOTE_VERDICT_COUNT; ++i)
     {
         const U32 n = st->mVerdicts[i].load();
         if (!n) continue;
         if (!verdicts.empty()) verdicts += ", ";
-        verdicts += llformat("%s %u", ssBC7PromoteVerdictName((ESSBC7PromoteVerdict)i), n);
+        verdicts += llformat("%s %u", sstBC7PromoteVerdictName((ESSBC7PromoteVerdict)i), n);
     }
     if (verdicts.empty()) verdicts = "no pass has run yet";
 
@@ -1000,7 +1000,7 @@ std::string ssBC7PromoteMetricsString()
     return llformat("BC7 promotion: %u promoted from local cache, %u completed over the network, %u still waiting, %u found partial and %u held for network completion (%u dropped at the cap) | scans %u, already stored %u, no cache entry %u, size unknown %u, read failed %u, raced %u, geometry %u, decode failed %u, encode failed %u, post refused %u, backpressure %u | network issued %u, timed out %u, abandoned %u, no target %u, %llu of %llu MB spent | read path re-armed %u | last pass: %s | %s",
                     st->mLocalPromoted.load(),
                     st->mNetCompleted,
-                    (U32)ssBC7EncodeWantListSize(),
+                    (U32)sstBC7EncodeWantListSize(),
                     st->mProbePartial.load(),
                     (U32)candidates,
                     cand_dropped,
@@ -1022,6 +1022,6 @@ std::string ssBC7PromoteMetricsString()
                     (unsigned long long)(st->mBudget.spentTotal() / (1024 * 1024)),
                     (unsigned long long)(st->mBudget.sessionCap() / (1024 * 1024)),
                     st->mReArmed,
-                    ssBC7PromoteVerdictName((ESSBC7PromoteVerdict)st->mLastVerdict.load()),
+                    sstBC7PromoteVerdictName((ESSBC7PromoteVerdict)st->mLastVerdict.load()),
                     verdicts.c_str());
 }

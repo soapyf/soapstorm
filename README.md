@@ -9,7 +9,7 @@
 > [!IMPORTANT]
 > **Looking for official Firestorm?**  
 > This is a personal fork for experimenting and prototyping custom features, not an official Firestorm release. Download official builds from the [Firestorm Website](https://www.firestormviewer.org/choose-your-platform/).
-
+---
 > [!NOTE]
 > **Windows Antivirus / VirusTotal Note:** Soapstorm uses [Velopack](https://velopack.io) for differential updates. Some AV scanners (notably Bitdefender-based engines) may flag Velopack's unsigned Rust `ExecutionStub.exe` as a generic false positive—this is a known upstream Velopack issue ([velopack/velopack#1059](https://github.com/velopack/velopack/issues/1059)), while the viewer executable itself is clean.
 ---
@@ -34,13 +34,14 @@
 
 ### squeedledorf/GunMetal-DX (`<GMDX>`)
 - **VATs Animation & Rigging Editor:** In-viewer pose/animation/retarget editor, `Ctrl+B` world edit, `10%`–`1000%` skeleton scaling, silent rig `.dae` export, textured `.glb`/`.fbx` bodies, SL upload validation, hand push-out, and mocap cleanup/loop tools.
-- **OTS Camera & Combat:** Over-the-shoulder camera, fair-fire aim convergence, custom crosshairs, hitmarkers, hit reports, LSL kill feed, and sound emitter blacklist.
+- **OTS Camera & Combat:** Over-the-shoulder camera enhancments(fair-fire aim convergence, custom crosshairs, shoulder swap, collision and later fixes), hitmarkers, hit reports, LSL kill feed, and sound emitter blacklist.
 - **Game Controls:** Controller integration and mouselook overlay enhancements built on Linden Lab's `project/game-control`.
 - **Sharing:** Outfit/Loadout, Game Control sharing, and custom 3D Region Capture/Minimap.
 - **Platform & Stability:** SDL3 Linux window backend, custom login splash, background APR pool shutdown fix, UI mipmap support, and robustness fixes.
 
 ### Magapahit
 - **Group Nameplate Tinting:** Group-based avatar nameplate tinting.
+- **Over The Shoulder Camera:** Third person shoulder camera mouselook replacement
 
 ---
 
@@ -59,10 +60,6 @@ See the platform build guides in [`doc/`](doc/): [Windows](doc/building_windows.
 - **License:** [GNU Lesser General Public License (LGPL)](doc/LGPL-license.txt) · Guided by Linden Lab's [TPV Policy](https://secondlife.com/corporate/third-party-viewers) & [Code of Conduct](https://github.com/secondlife/viewer?tab=coc-ov-file).
 
 ---
-
-## Code Signing Policy
-
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
 ### Team Roles
 - **Committers and Reviewers:** [soapyf](https://github.com/soapyf)

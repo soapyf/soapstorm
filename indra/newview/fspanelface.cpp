@@ -1405,11 +1405,62 @@ private:
 };
 
 // Functor that aligns a face to mCenterFace
+static void alignFaceGLTFChannels(
+    LLViewerObject* object,
+    S32 te,
+    LLFace* facep,
+    LLFace* center_face,
+    LLGLTFMaterial::TextureInfo gltf_info_index)
+{
+    LLVector2 gltf_offset, gltf_scale;
+    F32 gltf_rot = 0.f;
+
+    LLGLTFMaterial new_override;
+    const LLTextureEntry* tep = object->getTE(te);
+    if (tep && tep->getGLTFMaterialOverride())
+    {
+        new_override = *tep->getGLTFMaterialOverride();
+    }
+
+    bool any_changed = false;
+    if (gltf_info_index == LLGLTFMaterial::GLTF_TEXTURE_INFO_COUNT)
+    {
+        for (U32 i = 0; i < LLGLTFMaterial::GLTF_TEXTURE_INFO_COUNT; ++i)
+        {
+            if (facep->calcAlignedPlanarGLTF(center_face, &gltf_offset, &gltf_scale, &gltf_rot, i))
+            {
+                LLGLTFMaterial::TextureTransform& transform = new_override.mTextureTransform[i];
+                transform.mOffset.set(gltf_offset.mV[0], gltf_offset.mV[1]);
+                transform.mScale.set(gltf_scale.mV[0], gltf_scale.mV[1]);
+                transform.mRotation = gltf_rot;
+                any_changed = true;
+            }
+        }
+    }
+    else if (facep->calcAlignedPlanarGLTF(center_face, &gltf_offset, &gltf_scale, &gltf_rot, gltf_info_index))
+    {
+        LLGLTFMaterial::TextureTransform& transform = new_override.mTextureTransform[gltf_info_index];
+        transform.mOffset.set(gltf_offset.mV[0], gltf_offset.mV[1]);
+        transform.mScale.set(gltf_scale.mV[0], gltf_scale.mV[1]);
+        transform.mRotation = gltf_rot;
+        any_changed = true;
+    }
+
+    if (any_changed)
+    {
+        LLGLTFMaterialList::queueModify(object, te, &new_override);
+    }
+}
+
 struct FSPanelFaceSetAlignedTEFunctor : public LLSelectedTEFunctor
 {
-    FSPanelFaceSetAlignedTEFunctor(FSPanelFace* panel, LLFace* center_face) :
+    FSPanelFaceSetAlignedTEFunctor(
+        FSPanelFace* panel,
+        LLFace* center_face,
+        LLGLTFMaterial::TextureInfo pbr_channel = LLGLTFMaterial::GLTF_TEXTURE_INFO_COUNT) :
         mPanel(panel),
-        mCenterFace(center_face)
+        mCenterFace(center_face),
+        mPBRChannel(pbr_channel)
     {
     }
 
@@ -1457,25 +1508,7 @@ struct FSPanelFaceSetAlignedTEFunctor : public LLSelectedTEFunctor
             }
 
             // Also align GLTF material if any
-            S32 gltf_info_index = 0; // base texture
-            LLVector2 gltf_offset, gltf_scale;
-            F32 gltf_rot;
-            if (facep->calcAlignedPlanarGLTF(mCenterFace, &gltf_offset, &gltf_scale, &gltf_rot, gltf_info_index))
-            {
-                LLGLTFMaterial new_override;
-                const LLTextureEntry* tep = object->getTE(te);
-                if (tep && tep->getGLTFMaterialOverride())
-                {
-                    new_override = *tep->getGLTFMaterialOverride();
-                }
-
-                LLGLTFMaterial::TextureTransform& transform = new_override.mTextureTransform[gltf_info_index];
-                transform.mOffset.set(gltf_offset.mV[0], gltf_offset.mV[1]);
-                transform.mScale.set(gltf_scale.mV[0], gltf_scale.mV[1]);
-                transform.mRotation = gltf_rot;
-
-                LLGLTFMaterialList::queueModify(object, te, &new_override);
-            }
+            alignFaceGLTFChannels(object, te, facep, mCenterFace, mPBRChannel);
         }
         if (!set_aligned)
         {
@@ -1487,14 +1520,22 @@ struct FSPanelFaceSetAlignedTEFunctor : public LLSelectedTEFunctor
 private:
     FSPanelFace* mPanel;
     LLFace* mCenterFace;
+    LLGLTFMaterial::TextureInfo mPBRChannel;
 };
 
 struct FSPanelFaceSetAlignedConcreteTEFunctor : public LLSelectedTEFunctor
 {
-    FSPanelFaceSetAlignedConcreteTEFunctor(FSPanelFace* panel, LLFace* center_face, LLRender::eTexIndex map) :
+    FSPanelFaceSetAlignedConcreteTEFunctor(
+        FSPanelFace* panel,
+        LLFace* center_face,
+        LLRender::eTexIndex map,
+        bool align_pbr = false,
+        LLGLTFMaterial::TextureInfo pbr_channel = LLGLTFMaterial::GLTF_TEXTURE_INFO_COUNT) :
         mPanel(panel),
         mChefFace(center_face),
-        mMap(map)
+        mMap(map),
+        mAlignPBR(align_pbr),
+        mPBRChannel(pbr_channel)
     {
     }
 
@@ -1513,6 +1554,12 @@ struct FSPanelFaceSetAlignedConcreteTEFunctor : public LLSelectedTEFunctor
 
         if (mChefFace != facep)
         {
+            if (mAlignPBR)
+            {
+                alignFaceGLTFChannels(object, te, facep, mChefFace, mPBRChannel);
+                return true;
+            }
+
             LLVector2 uv_offset, uv_scale;
             F32 uv_rot;
             if (facep->calcAlignedPlanarTE(mChefFace, &uv_offset, &uv_scale, &uv_rot, mMap))
@@ -1554,6 +1601,8 @@ struct FSPanelFaceSetAlignedConcreteTEFunctor : public LLSelectedTEFunctor
         FSPanelFace* mPanel;
         LLFace* mChefFace;
         LLRender::eTexIndex mMap;
+        bool mAlignPBR;
+        LLGLTFMaterial::TextureInfo mPBRChannel;
 };
 
 // Functor that tests if a face is aligned to mCenterFace
@@ -1634,7 +1683,7 @@ void FSPanelFace::sendTextureInfo()
         LLFace* last_face = NULL;
         bool identical_face =false;
         LLSelectedTE::getFace(last_face, identical_face);
-        FSPanelFaceSetAlignedTEFunctor setfunc(this, last_face);
+        FSPanelFaceSetAlignedTEFunctor setfunc(this, last_face, getCurrentPBRType(getCurrentPBRChannel()));
         LLSelectMgr::getInstance()->getSelection()->applyToTEs(&setfunc);
     }
     else
@@ -1653,8 +1702,9 @@ void FSPanelFace::alignTextureLayer()
     bool identical_face = false;
     LLSelectedTE::getFace(last_face, identical_face);
 
-    // TODO: make this respect PBR channels -Zi
-    FSPanelFaceSetAlignedConcreteTEFunctor setfunc(this, last_face, getTextureChannelToEdit());
+    const bool align_pbr = (getCurrentMaterialType() == MATMEDIA_PBR);
+    const LLGLTFMaterial::TextureInfo pbr_channel = getCurrentPBRType(getCurrentPBRChannel());
+    FSPanelFaceSetAlignedConcreteTEFunctor setfunc(this, last_face, getTextureChannelToEdit(), align_pbr, pbr_channel);
     LLSelectMgr::getInstance()->getSelection()->applyToTEs(&setfunc);
 }
 
@@ -1926,12 +1976,11 @@ void FSPanelFace::updateUI(bool force_set_values /*false*/)
         bool align_planar = mCheckPlanarAlign->get();
         bool identical_planar_aligned = false;
         {
-            const bool texture_info_selected = (getCurrentMaterialType() == MATMEDIA_PBR && getCurrentPBRChannel() != LLRender::NUM_TEXTURE_CHANNELS);
-            const bool enabled = (editable && isIdenticalPlanarTexgen() && !texture_info_selected);
+            const bool enabled = (editable && isIdenticalPlanarTexgen());
 
             mCheckPlanarAlign->setValue(align_planar && enabled);
             mCheckPlanarAlign->setEnabled(enabled);
-            mBtnAlignTextures->setEnabled(enabled && LLSelectMgr::getInstance()->getSelection()->getObjectCount() > 1);
+            mBtnAlignTextures->setEnabled(enabled && LLSelectMgr::getInstance()->getSelection()->getTECount() > 1);
 
             if (align_planar && enabled)
             {
@@ -4387,7 +4436,7 @@ void FSPanelFace::onCommitMaterialBumpyRot()
             LLFace* last_face = NULL;
             bool identical_face = false;
             LLSelectedTE::getFace(last_face, identical_face);
-            FSPanelFaceSetAlignedTEFunctor setfunc(this, last_face);
+            FSPanelFaceSetAlignedTEFunctor setfunc(this, last_face, getCurrentPBRType(getCurrentPBRChannel()));
             LLSelectMgr::getInstance()->getSelection()->applyToTEs(&setfunc);
         }
         else
@@ -4412,7 +4461,7 @@ void FSPanelFace::onCommitMaterialShinyRot()
             LLFace* last_face = NULL;
             bool identical_face = false;
             LLSelectedTE::getFace(last_face, identical_face);
-            FSPanelFaceSetAlignedTEFunctor setfunc(this, last_face);
+            FSPanelFaceSetAlignedTEFunctor setfunc(this, last_face, getCurrentPBRType(getCurrentPBRChannel()));
             LLSelectMgr::getInstance()->getSelection()->applyToTEs(&setfunc);
         }
         else

@@ -22,27 +22,27 @@
 
 // Everything here runs on LLPurgeDiskCacheThread and nowhere else. It is the only thread in the tier that reads or writes more than one object at a time, and it is deliberately not the main thread and not a fetch thread: the whole point of leaving writes on the loose path is that no thread the user can feel ever waits on container IO.
 
-void SSStrataStore::notePackVerdict(ESSStrataPackVerdict v)
+void SSTStrataStore::notePackVerdict(ESSStrataPackVerdict v)
 {
     ++mMetrics.mPackVerdicts[v];
 }
 
-void SSStrataStore::noteReclaimVerdict(ESSStrataReclaimVerdict v)
+void SSTStrataStore::noteReclaimVerdict(ESSStrataReclaimVerdict v)
 {
     ++mMetrics.mReclaimVerdicts[v];
 }
 
 // How long an object must sit unmodified before the packer will take it. The base is a plain settle time; the doubling is what a repeatedly patched object earns for itself. llmeshrepository.cpp fills a mesh in LOD by LOD over the life of the object, so a mesh that has already been dragged back out of a volume once is exactly the object that should not be packed again on the same timer.
-U32 SSStrataStore::settleSecondsFor(const LLUUID& id) const
+U32 SSTStrataStore::settleSecondsFor(const LLUUID& id) const
 {
     U32 shift = 0;
     {
         std::lock_guard<std::mutex> lock(mMapMutex);
         auto it = mUnstable.find(id);
-        if (it != mUnstable.end()) shift = llmin((U32)it->second, SSSTRATA_UNSTABLE_SHIFT_MAX);
+        if (it != mUnstable.end()) shift = llmin((U32)it->second, SSTSTRATA_UNSTABLE_SHIFT_MAX);
     }
     // Clamped rather than shifted blindly: the base comes from a user setting, and a doubling of an absurd value would wrap the U32 and turn the longest settle time into the shortest one.
-    const U32 base = llmin(mConfig.mPackAgeSecs, (U32)(0xFFFFFFFFu >> SSSTRATA_UNSTABLE_SHIFT_MAX));
+    const U32 base = llmin(mConfig.mPackAgeSecs, (U32)(0xFFFFFFFFu >> SSTSTRATA_UNSTABLE_SHIFT_MAX));
     return base << shift;
 }
 
@@ -50,19 +50,19 @@ U32 SSStrataStore::settleSecondsFor(const LLUUID& id) const
 // Packing
 // ---------------------------------------------------------------------------
 
-ESSStrataPackVerdict SSStrataStore::packPass(std::vector<SSStrataLooseFile>& files)
+ESSStrataPackVerdict SSTStrataStore::packPass(std::vector<SSTStrataLooseFile>& files)
 {
-    if (!enabled())                     { notePackVerdict(SSSTRATA_PACK_DISABLED);  return SSSTRATA_PACK_DISABLED; }
-    if (!mInitialized || mShuttingDown) { notePackVerdict(SSSTRATA_PACK_NOT_READY); return SSSTRATA_PACK_NOT_READY; }
-    if (mReadOnly)                      { notePackVerdict(SSSTRATA_PACK_READ_ONLY); return SSSTRATA_PACK_READ_ONLY; }
-    if (files.empty())                  { notePackVerdict(SSSTRATA_PACK_NO_CANDIDATES); return SSSTRATA_PACK_NO_CANDIDATES; }
+    if (!enabled())                     { notePackVerdict(SSTSTRATA_PACK_DISABLED);  return SSTSTRATA_PACK_DISABLED; }
+    if (!mInitialized || mShuttingDown) { notePackVerdict(SSTSTRATA_PACK_NOT_READY); return SSTSTRATA_PACK_NOT_READY; }
+    if (mReadOnly)                      { notePackVerdict(SSTSTRATA_PACK_READ_ONLY); return SSTSTRATA_PACK_READ_ONLY; }
+    if (files.empty())                  { notePackVerdict(SSTSTRATA_PACK_NO_CANDIDATES); return SSTSTRATA_PACK_NO_CANDIDATES; }
 
     // The pass owns the mutual exclusion itself, with a single acquire and a single release, rather than threading a clear through a dozen early returns - which is exactly where a "declined" that never unlocks would hide.
     bool expected = false;
     if (!mPackRunning.compare_exchange_strong(expected, true))
     {
-        notePackVerdict(SSSTRATA_PACK_ALREADY_RUNNING);
-        return SSSTRATA_PACK_ALREADY_RUNNING;
+        notePackVerdict(SSTSTRATA_PACK_ALREADY_RUNNING);
+        return SSTSTRATA_PACK_ALREADY_RUNNING;
     }
 
     const ESSStrataPackVerdict v = packPassLocked(files);
@@ -71,7 +71,7 @@ ESSStrataPackVerdict SSStrataStore::packPass(std::vector<SSStrataLooseFile>& fil
     return v;
 }
 
-ESSStrataPackVerdict SSStrataStore::packPassLocked(std::vector<SSStrataLooseFile>& files)
+ESSStrataPackVerdict SSTStrataStore::packPassLocked(std::vector<SSTStrataLooseFile>& files)
 {
     ++mMetrics.mPackPasses;
 
@@ -79,13 +79,13 @@ ESSStrataPackVerdict SSStrataStore::packPassLocked(std::vector<SSStrataLooseFile
     const U64 budget = mBudgetBytes.load();
 
     // Catch-up exists for exactly one situation, and it is the one the user is in on the very first run: the entire cache is still loose. Steady state is a trickle, so the constant that governs it is chosen for "invisible background IO" rather than for throughput.
-    const bool catchup = files.size() > SSSTRATA_CATCHUP_FILES;
-    const U64 byte_budget = catchup ? SSSTRATA_PACK_BYTES_CATCHUP : SSSTRATA_PACK_BYTES_TICK;
+    const bool catchup = files.size() > SSTSTRATA_CATCHUP_FILES;
+    const U64 byte_budget = catchup ? SSTSTRATA_PACK_BYTES_CATCHUP : SSTSTRATA_PACK_BYTES_TICK;
 
     struct Pending
     {
         size_t          mIndex;
-        SSStrataRecord  mRecord;
+        SSTStrataRecord  mRecord;
     };
     std::vector<Pending> pending;
     std::vector<U8> payload;
@@ -93,15 +93,15 @@ ESSStrataPackVerdict SSStrataStore::packPassLocked(std::vector<SSStrataLooseFile
     U64 bytes_done = 0;
     U32 files_done = 0;
     U32 examined = 0;
-    ESSStrataPackVerdict early = SSSTRATA_PACK_RAN;
+    ESSStrataPackVerdict early = SSTSTRATA_PACK_RAN;
 
     for (size_t i = 0; i < files.size(); ++i)
     {
         if (!LLApp::isRunning() || mShuttingDown) break;
-        if (mGeneration.load() != gen) { early = SSSTRATA_PACK_STALE; break; }
-        if (bytes_done >= byte_budget || files_done >= SSSTRATA_PACK_FILES_TICK) break;
+        if (mGeneration.load() != gen) { early = SSTSTRATA_PACK_STALE; break; }
+        if (bytes_done >= byte_budget || files_done >= SSTSTRATA_PACK_FILES_TICK) break;
 
-        SSStrataLooseFile& lf = files[i];
+        SSTStrataLooseFile& lf = files[i];
         if (lf.mPacked) continue;
         ++examined;
 
@@ -125,7 +125,7 @@ ESSStrataPackVerdict SSStrataStore::packPassLocked(std::vector<SSStrataLooseFile
         }
 
         const U32 settle = settleSecondsFor(lf.mUUID);
-        const U32 now = ssStrataNowSeconds();
+        const U32 now = sstStrataNowSeconds();
         if (lf.mTime <= 0 || (U64)now < (U64)lf.mTime + (U64)settle)
         {
             if (settle > mConfig.mPackAgeSecs) ++mMetrics.mSkipUnstable;
@@ -134,10 +134,10 @@ ESSStrataPackVerdict SSStrataStore::packPassLocked(std::vector<SSStrataLooseFile
         }
 
         // Refuse to grow past the slider even if the purge that normally enforces it is asleep. A tier that can outrun its own budget between watermark checks is how the BC7 store reached 2.2 GB on top of a 16 GB texture cache without anything being wrong by its own reckoning.
-        if (budget && allocatedBytes() + (U64)SSSTRATA_BLOB_HEADER_SIZE + lf.mSize + SSSTRATA_ALIGN > budget)
+        if (budget && allocatedBytes() + (U64)SSTSTRATA_BLOB_HEADER_SIZE + lf.mSize + SSTSTRATA_ALIGN > budget)
         {
             ++mMetrics.mSkipBudget;
-            early = SSSTRATA_PACK_OVER_BUDGET;
+            early = SSTSTRATA_PACK_OVER_BUDGET;
             break;
         }
 
@@ -177,8 +177,8 @@ ESSStrataPackVerdict SSStrataStore::packPassLocked(std::vector<SSStrataLooseFile
         }
 
         std::vector<U8> blob;
-        SSStrataRecord rec;
-        if (!ssStrataBuildBlob(lf.mUUID, payload.data(), (U32)lf.mSize, asset_type, blob, rec))
+        SSTStrataRecord rec;
+        if (!sstStrataBuildBlob(lf.mUUID, payload.data(), (U32)lf.mSize, asset_type, blob, rec))
         {
             std::lock_guard<std::mutex> lock(mMapMutex);
             mPacking.erase(lf.mUUID);
@@ -206,7 +206,7 @@ ESSStrataPackVerdict SSStrataStore::packPassLocked(std::vector<SSStrataLooseFile
         {
             std::lock_guard<std::mutex> lock(mMapMutex);
             mPacking.erase(lf.mUUID);
-            early = SSSTRATA_PACK_VOLUME_WRITE_FAILED;
+            early = SSTSTRATA_PACK_VOLUME_WRITE_FAILED;
             break;
         }
 
@@ -221,12 +221,12 @@ ESSStrataPackVerdict SSStrataStore::packPassLocked(std::vector<SSStrataLooseFile
 
     if (pending.empty())
     {
-        if (early != SSSTRATA_PACK_RAN) return early;
-        return examined ? SSSTRATA_PACK_NOTHING_READY : SSSTRATA_PACK_NO_CANDIDATES;
+        if (early != SSTSTRATA_PACK_RAN) return early;
+        return examined ? SSTSTRATA_PACK_NOTHING_READY : SSTSTRATA_PACK_NO_CANDIDATES;
     }
 
     // COMMIT, and the order is the crash rule. The in-memory index is published first, under one lock, so the check for a revoked token and the publication cannot be separated by a writer; the volume already holds every blob and has been flushed, so a reader that arrives now gets correct bytes even though the on-disk record is still a moment away.
-    std::vector<SSStrataRecord> to_write;
+    std::vector<SSTStrataRecord> to_write;
     std::vector<size_t> to_unlink;
     to_write.reserve(pending.size());
     to_unlink.reserve(pending.size());
@@ -247,7 +247,7 @@ ESSStrataPackVerdict SSStrataStore::packPassLocked(std::vector<SSStrataLooseFile
         }
     }
 
-    if (to_write.empty()) return SSSTRATA_PACK_NOTHING_READY;
+    if (to_write.empty()) return SSTSTRATA_PACK_NOTHING_READY;
 
     bool index_ok = false;
     {
@@ -259,12 +259,12 @@ ESSStrataPackVerdict SSStrataStore::packPassLocked(std::vector<SSStrataLooseFile
     {
         // Nothing is unlinked and the in-memory publication is rolled back, so the loose files stay authoritative and the blobs already written become unreferenced bytes past a frontier that was never advanced in the index.
         std::lock_guard<std::mutex> lock(mMapMutex);
-        for (const SSStrataRecord& rec : to_write)
+        for (const SSTStrataRecord& rec : to_write)
         {
             if (mIndex.erase(rec.mUUID)) --mLiveRecords;
         }
         LL_WARNS("Strata") << "Strata[" << mConfig.mTag << "] could not commit " << to_write.size() << " index records (errno " << errno << "); the loose files were left alone" << LL_ENDL;
-        return SSSTRATA_PACK_INDEX_WRITE_FAILED;
+        return SSTSTRATA_PACK_INDEX_WRITE_FAILED;
     }
 
     // Only now is the loose copy redundant. The re-check is not paranoia: a write gate may have unpacked one of these between the commit and here, which rewrote the loose file, and unlinking it then would destroy the newer copy.
@@ -272,7 +272,7 @@ ESSStrataPackVerdict SSStrataStore::packPassLocked(std::vector<SSStrataLooseFile
     U64 unlinked_bytes = 0;
     for (size_t idx : to_unlink)
     {
-        SSStrataLooseFile& lf = files[idx];
+        SSTStrataLooseFile& lf = files[idx];
         {
             std::lock_guard<std::mutex> lock(mMapMutex);
             if (mIndex.find(lf.mUUID) == mIndex.end()) continue;
@@ -295,27 +295,27 @@ ESSStrataPackVerdict SSStrataStore::packPassLocked(std::vector<SSStrataLooseFile
                        << volumeCount() << " volumes" << (catchup ? " [catching up]" : "")
                        << "; " << mLiveRecords.load() << " objects now live" << LL_ENDL;
 
-    return SSSTRATA_PACK_RAN;
+    return SSTSTRATA_PACK_RAN;
 }
 
 // ---------------------------------------------------------------------------
 // Reclaim
 // ---------------------------------------------------------------------------
 
-ESSStrataReclaimVerdict SSStrataStore::reclaimColdest(U16 max_day, bool respect_cooldown, U64& out_freed, std::vector<LLUUID>* out_dropped)
+ESSStrataReclaimVerdict SSTStrataStore::reclaimColdest(U16 max_day, bool respect_cooldown, U64& out_freed, std::vector<LLUUID>* out_dropped)
 {
     out_freed = 0;
     if (out_dropped) out_dropped->clear();
 
-    if (!enabled())                     { noteReclaimVerdict(SSSTRATA_RECLAIM_DISABLED);  return SSSTRATA_RECLAIM_DISABLED; }
-    if (!mInitialized || mShuttingDown) { noteReclaimVerdict(SSSTRATA_RECLAIM_NOT_READY); return SSSTRATA_RECLAIM_NOT_READY; }
-    if (mReadOnly)                      { noteReclaimVerdict(SSSTRATA_RECLAIM_READ_ONLY); return SSSTRATA_RECLAIM_READ_ONLY; }
+    if (!enabled())                     { noteReclaimVerdict(SSTSTRATA_RECLAIM_DISABLED);  return SSTSTRATA_RECLAIM_DISABLED; }
+    if (!mInitialized || mShuttingDown) { noteReclaimVerdict(SSTSTRATA_RECLAIM_NOT_READY); return SSTSTRATA_RECLAIM_NOT_READY; }
+    if (mReadOnly)                      { noteReclaimVerdict(SSTSTRATA_RECLAIM_READ_ONLY); return SSTSTRATA_RECLAIM_READ_ONLY; }
 
     bool expected = false;
     if (!mReclaimRunning.compare_exchange_strong(expected, true))
     {
-        noteReclaimVerdict(SSSTRATA_RECLAIM_ALREADY_RUNNING);
-        return SSSTRATA_RECLAIM_ALREADY_RUNNING;
+        noteReclaimVerdict(SSTSTRATA_RECLAIM_ALREADY_RUNNING);
+        return SSTSTRATA_RECLAIM_ALREADY_RUNNING;
     }
 
     const ESSStrataReclaimVerdict v = reclaimColdestLocked(max_day, respect_cooldown, out_freed, out_dropped);
@@ -324,16 +324,16 @@ ESSStrataReclaimVerdict SSStrataStore::reclaimColdest(U16 max_day, bool respect_
     return v;
 }
 
-ESSStrataReclaimVerdict SSStrataStore::reclaimColdestLocked(U16 max_day, bool respect_cooldown, U64& out_freed, std::vector<LLUUID>* out_dropped)
+ESSStrataReclaimVerdict SSTStrataStore::reclaimColdestLocked(U16 max_day, bool respect_cooldown, U64& out_freed, std::vector<LLUUID>* out_dropped)
 {
     const U32 gen = mGeneration.load();
-    const U32 now = ssStrataNowSeconds();
+    const U32 now = sstStrataNowSeconds();
 
     // The cooldown guards the START of a run, not the steps inside one. A caller draining to a low-water mark has already computed how many bytes it needs and stops when it has them, so applying the cooldown per kill would break that contract rather than protect anything.
     if (respect_cooldown)
     {
         const U32 last = mLastReclaimSecond.load();
-        if (last && now >= last && (now - last) < SSSTRATA_RECLAIM_COOLDOWN_SECS) return SSSTRATA_RECLAIM_COOLDOWN;
+        if (last && now >= last && (now - last) < SSTSTRATA_RECLAIM_COOLDOWN_SECS) return SSTSTRATA_RECLAIM_COOLDOWN;
     }
 
     struct VolStat
@@ -350,14 +350,14 @@ ESSStrataReclaimVerdict SSStrataStore::reclaimColdestLocked(U16 max_day, bool re
         std::lock_guard<std::mutex> lock(mMapMutex);
         for (const auto& entry : mIndex)
         {
-            const SSStrataRecord& rec = entry.second;
+            const SSTStrataRecord& rec = entry.second;
             VolStat& vs = stats[rec.mVolume];
             vs.mBytes += rec.mSize;
             ++vs.mObjects;
             vs.mDaySum += (U64)rec.mLastUseDay * (U64)rec.mSize;
 
             // A hard recency floor that does not depend on mLastUseDay's one-day resolution: anything referenced this recently is never counted as cold, which is what stops a cache filled in a single session from being scored in arbitrary order.
-            if (rec.mTouchSecond && now >= rec.mTouchSecond && (now - rec.mTouchSecond) < SSSTRATA_RECLAIM_HOT_SECS)
+            if (rec.mTouchSecond && now >= rec.mTouchSecond && (now - rec.mTouchSecond) < SSTSTRATA_RECLAIM_HOT_SECS)
             {
                 vs.mHotBytes += rec.mSize;
                 ++vs.mHotObjects;
@@ -381,7 +381,7 @@ ESSStrataReclaimVerdict SSStrataStore::reclaimColdestLocked(U16 max_day, bool re
             saw_candidate = true;
 
             const VolStat& vs = entry.second;
-            if (vs.mBytes && (vs.mHotBytes * 100 / vs.mBytes) > SSSTRATA_RECLAIM_HOT_PERCENT)
+            if (vs.mBytes && (vs.mHotBytes * 100 / vs.mBytes) > SSTSTRATA_RECLAIM_HOT_PERCENT)
             {
                 saw_hot = true;
                 continue;   // the tier sits above its watermark and says so rather than dropping what the user is looking at right now
@@ -398,13 +398,13 @@ ESSStrataReclaimVerdict SSStrataStore::reclaimColdestLocked(U16 max_day, bool re
         }
     }
 
-    if (!have_victim) return saw_candidate ? (saw_hot ? SSSTRATA_RECLAIM_ALL_HOT : SSSTRATA_RECLAIM_NO_CANDIDATE) : SSSTRATA_RECLAIM_NO_CANDIDATE;
+    if (!have_victim) return saw_candidate ? (saw_hot ? SSTSTRATA_RECLAIM_ALL_HOT : SSTSTRATA_RECLAIM_NO_CANDIDATE) : SSTSTRATA_RECLAIM_NO_CANDIDATE;
 
     // The caller passes the day of the oldest loose file it would otherwise delete, so the two tiers drain oldest-first without either of them having to know how the other stores a timestamp.
-    if (best_day > max_day) return SSSTRATA_RECLAIM_TOO_YOUNG;
+    if (best_day > max_day) return SSTSTRATA_RECLAIM_TOO_YOUNG;
 
     // Collect what dies from the INDEX rather than from mVolMembers, which is a scoring aid and is allowed to hold uuids that have since been superseded or forgotten.
-    std::vector<SSStrataRecord> tombstones;
+    std::vector<SSTStrataRecord> tombstones;
     std::vector<LLUUID> dying;
     U32 hot_dropped = 0;
     {
@@ -414,28 +414,28 @@ ESSStrataReclaimVerdict SSStrataStore::reclaimColdestLocked(U16 max_day, bool re
             if (entry.second.mVolume != victim) continue;
             dying.push_back(entry.first);
 
-            SSStrataRecord tomb;
+            SSTStrataRecord tomb;
             tomb.mUUID = entry.first;
-            tomb.mFlags = SSSTRATA_FLAG_TOMBSTONE;
-            tomb.mLastUseDay = ssStrataToday();
+            tomb.mFlags = SSTSTRATA_FLAG_TOMBSTONE;
+            tomb.mLastUseDay = sstStrataToday();
             tombstones.push_back(tomb);
 
-            if (entry.second.mTouchSecond && now >= entry.second.mTouchSecond && (now - entry.second.mTouchSecond) < SSSTRATA_RECLAIM_HOT_SECS) ++hot_dropped;
+            if (entry.second.mTouchSecond && now >= entry.second.mTouchSecond && (now - entry.second.mTouchSecond) < SSTSTRATA_RECLAIM_HOT_SECS) ++hot_dropped;
         }
     }
 
     U64 frontier = 0;
     {
         std::lock_guard<std::mutex> lock(mStoreMutex);
-        if (mGeneration.load() != gen) return SSSTRATA_RECLAIM_STALE;
+        if (mGeneration.load() != gen) return SSTSTRATA_RECLAIM_STALE;
         mDyingVolume = victim;   // so the allocator cannot hand this id out while the kill is still working through it
         frontier = mVolFrontier[victim];
 
         if (!appendIndexRecords(tombstones))
         {
-            mDyingVolume = SSSTRATA_MAX_VOLUMES;
+            mDyingVolume = SSTSTRATA_MAX_VOLUMES;
             LL_WARNS("Strata") << "Strata[" << mConfig.mTag << "] could not write " << tombstones.size() << " tombstones for volume " << victim << " (errno " << errno << "); nothing on disk changed" << LL_ENDL;
-            return SSSTRATA_RECLAIM_INDEX_WRITE_FAILED;
+            return SSTSTRATA_RECLAIM_INDEX_WRITE_FAILED;
         }
     }
 
@@ -455,7 +455,7 @@ ESSStrataReclaimVerdict SSStrataStore::reclaimColdestLocked(U16 max_day, bool re
         if (mAllocBytes.load() >= frontier) mAllocBytes -= frontier;
         else                                mAllocBytes = 0;
         mVolFrontier[victim] = 0;
-        mDyingVolume = SSSTRATA_MAX_VOLUMES;
+        mDyingVolume = SSTSTRATA_MAX_VOLUMES;
         if (std::find(mFreeVolumes.begin(), mFreeVolumes.end(), victim) == mFreeVolumes.end())
         {
             mFreeVolumes.push_back(victim);
@@ -477,10 +477,10 @@ ESSStrataReclaimVerdict SSStrataStore::reclaimColdestLocked(U16 max_day, bool re
     {
         ++mMetrics.mUnlinkFailures;
         LL_WARNS("Strata") << "Strata[" << mConfig.mTag << "] killed the records of volume " << victim << " but could not unlink the file (errno " << errno << "); it is an orphan for the next startup sweep" << LL_ENDL;
-        return SSSTRATA_RECLAIM_UNLINK_FAILED;
+        return SSTSTRATA_RECLAIM_UNLINK_FAILED;
     }
 
     LL_INFOS("Strata") << "Strata[" << mConfig.mTag << "] reclaimed volume " << victim << ": " << (frontier / (1024 * 1024)) << " MB, "
                        << dying.size() << " objects (" << hot_dropped << " of them still warm), mean use day " << best_day << LL_ENDL;
-    return SSSTRATA_RECLAIM_RAN;
+    return SSTSTRATA_RECLAIM_RAN;
 }
