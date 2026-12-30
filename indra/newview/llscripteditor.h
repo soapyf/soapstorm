@@ -62,6 +62,7 @@ public:
     bool    canCopy() const override;
     void    paste() override;
     void    deselect() override;
+    void    selectAll() override;
 
     // <FS> Improved Home-key behavior
     // LLTextBase override

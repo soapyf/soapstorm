@@ -1438,8 +1438,36 @@ void LLScriptEditor::drawParameterHint()
         return;
     }
 
+    // Steps p over an LSL comment that starts at p, staying before limit; false if none starts there
+    auto skip_comment = [&](S32& p, S32 limit) -> bool
+    {
+        if (mLuauLanguage || text[p] != L'/' || p + 1 >= limit)
+        {
+            return false;
+        }
+        if (text[p + 1] == L'/')
+        {
+            while (p + 1 < limit && text[p + 1] != L'\n')
+            {
+                ++p;
+            }
+            return true;
+        }
+        if (text[p + 1] == L'*')
+        {
+            p += 2;
+            while (p + 1 < limit && !(text[p] == L'*' && text[p + 1] == L'/'))
+            {
+                ++p;
+            }
+            ++p;
+            return true;
+        }
+        return false;
+    };
+
     // Scan forward from '(' to cursor to accurately count top-level commas,
-    // ignoring commas inside strings, (...), [...], and vector/rotation <...> literals.
+    // ignoring commas inside strings, comments, (...), [...], and vector/rotation <...> literals.
     active_param = 0;
     paren_depth = 0;
     S32 bracket_depth = 0;
@@ -1466,6 +1494,10 @@ void LLScriptEditor::drawParameterHint()
         if (ch == L'"')
         {
             in_string = true;
+            continue;
+        }
+        if (skip_comment(p, cursor))
+        {
             continue;
         }
         if (ch == L'(')
@@ -1498,7 +1530,9 @@ void LLScriptEditor::drawParameterHint()
                                         prev_non_ws == L'[' || prev_non_ws == L'+' || prev_non_ws == L'-' ||
                                         prev_non_ws == L'*' || prev_non_ws == L'/' || prev_non_ws == L'!' ||
                                         prev_non_ws == L'<' || prev_non_ws == L':' || prev_non_ws == L'?');
-            if (starts_vector)
+            // The second '<' of a "<<" shift is not a vector, but "< <1, 2, 3>" is
+            const bool is_shift = (text[p - 1] == L'<');
+            if (starts_vector && !is_shift)
             {
                 ++angle_depth;
             }
@@ -1609,10 +1643,27 @@ void LLScriptEditor::drawParameterHint()
                 {"PRIM_SCRIPTED_SIT_ONLY",      {"integer boolean"}, {}},
                 {"PRIM_SIT_TARGET",             {"integer active", "vector offset", "rotation rot"}, {}},
                 {"PRIM_PROJECTOR",              {"string texture", "float fov", "float focus", "float ambiance"}, {}},
-                {"PRIM_REFLECTION_PROBE",       {"integer enabled", "float ambiance", "integer level"}, {}},
+                {"PRIM_REFLECTION_PROBE",       {"integer enabled", "float ambiance", "float clip_distance", "integer flags"}, {}},
+                {"PRIM_CLICK_ACTION",           {"integer click_action"}, {}},
+                {"PRIM_COLLISION_SOUND",        {"string sound", "float volume"}, {}},
+                {"PRIM_SIT_FLAGS",              {"integer flags"}, {}},
                 {"PRIM_HEALTH",                 {"float health"}, {}},
                 {"PRIM_DAMAGE",                 {"float damage", "integer type"}, {}},
-                {"PRIM_TYPE",                   {"integer type", "..."}, {}}
+                {"PRIM_TYPE",                   {"integer type"}, {}}
+            };
+
+            // PRIM_TYPE's value is a shape, followed by that shape's own parameters
+            static const std::vector<const char*> sBoxParams = {"integer hole_shape", "vector cut", "float hollow", "vector twist", "vector top_size", "vector top_shear"};
+            static const std::vector<const char*> sTorusParams = {"integer hole_shape", "vector cut", "float hollow", "vector twist", "vector hole_size", "vector top_shear", "vector advanced_cut", "vector taper", "float revolutions", "float radius_offset", "float skew"};
+            static const std::vector<std::pair<const char*, std::vector<const char*>>> sPrimTypeShapes = {
+                {"PRIM_TYPE_BOX",      sBoxParams},
+                {"PRIM_TYPE_CYLINDER", sBoxParams},
+                {"PRIM_TYPE_PRISM",    sBoxParams},
+                {"PRIM_TYPE_SPHERE",   {"integer hole_shape", "vector cut", "float hollow", "vector twist", "vector dimple"}},
+                {"PRIM_TYPE_TORUS",    sTorusParams},
+                {"PRIM_TYPE_TUBE",     sTorusParams},
+                {"PRIM_TYPE_RING",     sTorusParams},
+                {"PRIM_TYPE_SCULPT",   {"string map", "integer type"}}
             };
 
             auto find_rule = [&](const std::string& token) -> const PrimRuleDef*
@@ -1641,6 +1692,7 @@ void LLScriptEditor::drawParameterHint()
                     continue;
                 }
                 if (ch == L'"') { ins = true; cur_elem.push_back('"'); continue; }
+                if (skip_comment(p, cursor)) continue;
                 if (ch == L'(') ++pd;
                 else if (ch == L')' && pd > 0) --pd;
                 else if (ch == L'[') ++bd;
@@ -1665,6 +1717,7 @@ void LLScriptEditor::drawParameterHint()
             elems.push_back(cur_elem);
 
             const PrimRuleDef* active_rule = nullptr;
+            std::vector<const char*> active_params;
             S32 rule_arg_idx = 0;
             S32 remaining = 0;
             for (size_t e = 0; e + 1 < elems.size(); ++e)
@@ -1674,8 +1727,19 @@ void LLScriptEditor::drawParameterHint()
                     active_rule = find_rule(elems[e]);
                     if (active_rule)
                     {
-                        const auto& plist = is_set_prim ? active_rule->set_params : active_rule->get_params;
-                        remaining = (S32)plist.size();
+                        active_params = is_set_prim ? active_rule->set_params : active_rule->get_params;
+                        if (is_set_prim && e + 1 < elems.size() && std::string(active_rule->name) == "PRIM_TYPE")
+                        {
+                            for (const auto& shape : sPrimTypeShapes)
+                            {
+                                if (elems[e + 1] == shape.first)
+                                {
+                                    active_params.insert(active_params.end(), shape.second.begin(), shape.second.end());
+                                    break;
+                                }
+                            }
+                        }
+                        remaining = (S32)active_params.size();
                         rule_arg_idx = 0;
                         if (remaining == 0)
                         {
@@ -1696,7 +1760,7 @@ void LLScriptEditor::drawParameterHint()
 
             if (active_rule)
             {
-                const auto& plist = is_set_prim ? active_rule->set_params : active_rule->get_params;
+                const auto& plist = active_params;
                 if (rule_arg_idx < (S32)plist.size())
                 {
                     std::string rule_sig = std::string(active_rule->name) + "(";
@@ -2375,53 +2439,97 @@ void LLScriptEditor::drawIndentGuides()
     S32 active_guide_col = -1;
     const S32 cursor_pos = llclamp(mCursorPos, 0, text_len);
     {
-        S32 depth = 0;
+        // Scan from the top so braces inside strings and comments don't count (SLua's // is floor division)
+        std::vector<S32> open_braces;
+        size_t open_depth = 0;
         S32 open_pos = -1;
-        for (S32 p = cursor_pos - 1; p >= 0; --p)
+        S32 close_pos = -1;
+        bool reached_cursor = false;
+        bool in_line_comment = false;
+        bool in_block_comment = false;
+        bool in_string = false;
+        for (S32 p = 0; p < text_len; ++p)
         {
-            const llwchar ch = text[p];
-            if (ch == L'}')
+            if (!reached_cursor && p >= cursor_pos)
             {
-                ++depth;
+                reached_cursor = true;
+                if (open_braces.empty())
+                {
+                    break;
+                }
+                open_pos = open_braces.back();
+                open_depth = open_braces.size();
+            }
+
+            const llwchar ch = text[p];
+            if (ch == L'\n')
+            {
+                in_line_comment = false;
+                continue;
+            }
+            if (in_line_comment)
+            {
+                continue;
+            }
+            if (in_block_comment)
+            {
+                if (ch == L'*' && p + 1 < text_len && text[p + 1] == L'/')
+                {
+                    in_block_comment = false;
+                    ++p;
+                }
+                continue;
+            }
+            if (in_string)
+            {
+                if (ch == L'\\')
+                {
+                    ++p;
+                }
+                else if (ch == L'"')
+                {
+                    in_string = false;
+                }
+                continue;
+            }
+
+            if (ch == L'"')
+            {
+                in_string = true;
+            }
+            else if (!mLuauLanguage && ch == L'/' && p + 1 < text_len && text[p + 1] == L'/')
+            {
+                in_line_comment = true;
+                ++p;
+            }
+            else if (!mLuauLanguage && ch == L'/' && p + 1 < text_len && text[p + 1] == L'*')
+            {
+                in_block_comment = true;
+                ++p;
             }
             else if (ch == L'{')
             {
-                if (depth == 0)
+                open_braces.push_back(p);
+            }
+            else if (ch == L'}')
+            {
+                if (open_pos >= 0 && open_braces.size() == open_depth)
                 {
-                    open_pos = p;
+                    close_pos = p;
                     break;
                 }
-                --depth;
+                if (!open_braces.empty())
+                {
+                    open_braces.pop_back();
+                }
             }
         }
-        if (open_pos >= 0)
+        if (open_pos >= 0 && close_pos > open_pos)
         {
-            depth = 0;
-            S32 close_pos = -1;
-            for (S32 p = cursor_pos; p < text_len; ++p)
-            {
-                const llwchar ch = text[p];
-                if (ch == L'{')
-                {
-                    ++depth;
-                }
-                else if (ch == L'}')
-                {
-                    if (depth == 0)
-                    {
-                        close_pos = p;
-                        break;
-                    }
-                    --depth;
-                }
-            }
-            if (close_pos > open_pos)
-            {
-                active_open_line = getLineNumFromDocIndex(open_pos);
-                active_close_line = getLineNumFromDocIndex(close_pos);
-                bool open_blank = false;
-                active_guide_col = (compute_line_indent(active_open_line, open_blank) / INDENT_WIDTH) * INDENT_WIDTH;
-            }
+            active_open_line = getLineNumFromDocIndex(open_pos);
+            active_close_line = getLineNumFromDocIndex(close_pos);
+            bool open_blank = false;
+            active_guide_col = (compute_line_indent(active_open_line, open_blank) / INDENT_WIDTH) * INDENT_WIDTH;
         }
     }
 
@@ -2441,13 +2549,19 @@ void LLScriptEditor::drawIndentGuides()
         return;
     }
 
-    const LLColor4 base_guide_color(1.f, 1.f, 1.f, 0.10f * alpha);
-    const LLColor4 active_guide_color(1.f, 1.f, 1.f, 0.26f * alpha);
+    // Faint text colour, so the guides show on light themes as well as dark ones
+    const LLColor4 base_guide_color = mFgColor.get() % (0.10f * alpha);
+    const LLColor4 active_guide_color = mFgColor.get() % (0.26f * alpha);
 
     LLGLSUIDefault gls_ui;
     gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
     LLLocalClipRect clip(clip_rect);
 
+    // A blank line takes the lesser indent of the nearest non-blank lines around it, however far away;
+    // both are kept while drawing so each run of blank lines is only searched once
+    S32 prev_indent = -1;
+    S32 next_line = -1;
+    S32 next_indent = 0;
     for (S32 i = 0; i < num_lines; ++i)
     {
         const line_info& line = mLineInfoList[i];
@@ -2466,29 +2580,41 @@ void LLScriptEditor::drawIndentGuides()
         S32 indent_cols = compute_line_indent(i, is_blank);
         if (is_blank)
         {
-            S32 prev_indent = 0;
-            for (S32 p = i - 1; p >= 0 && p >= i - 40; --p)
+            if (prev_indent < 0)
             {
-                bool b = false;
-                S32 ind = compute_line_indent(p, b);
-                if (!b)
+                prev_indent = 0;
+                for (S32 p = i - 1; p >= 0; --p)
                 {
-                    prev_indent = ind;
-                    break;
+                    bool b = false;
+                    S32 ind = compute_line_indent(p, b);
+                    if (!b)
+                    {
+                        prev_indent = ind;
+                        break;
+                    }
                 }
             }
-            S32 next_indent = 0;
-            for (S32 n = i + 1; n < num_lines && n <= i + 40; ++n)
+            if (next_line <= i)
             {
-                bool b = false;
-                S32 ind = compute_line_indent(n, b);
-                if (!b)
+                next_line = num_lines;
+                next_indent = 0;
+                for (S32 n = i + 1; n < num_lines; ++n)
                 {
-                    next_indent = ind;
-                    break;
+                    bool b = false;
+                    S32 ind = compute_line_indent(n, b);
+                    if (!b)
+                    {
+                        next_line = n;
+                        next_indent = ind;
+                        break;
+                    }
                 }
             }
             indent_cols = llmin(prev_indent, next_indent);
+        }
+        else
+        {
+            prev_indent = indent_cols;
         }
 
         const bool in_active_scope = (active_open_line >= 0 && i > active_open_line && i < active_close_line);
@@ -2742,8 +2868,25 @@ bool LLScriptEditor::handleKeyHere(KEY key, MASK mask)
             replaceBoxSelection(LLWString(), false, true);
             return true;
         }
-        if (key == KEY_LEFT || key == KEY_RIGHT || key == KEY_UP || key == KEY_DOWN || key == KEY_HOME || key == KEY_END)
+        if (key == KEY_LEFT || key == KEY_RIGHT || key == KEY_UP || key == KEY_DOWN || key == KEY_HOME || key == KEY_END ||
+            key == KEY_RETURN)
         {
+            if (key == KEY_RETURN && !mLineInfoList.empty())
+            {
+                // The new line starts at the last caret shown, not at the hidden cursor
+                const S32 last = llclamp(llmax(mBoxStartLine, mBoxEndLine), 0, (S32)mLineInfoList.size() - 1);
+                const S32 offset = last - llmax(0, llmin(mBoxStartLine, mBoxEndLine));
+                const S32 col = offset >= 0 && offset < (S32)mBoxPerLineCols.size() ? mBoxPerLineCols[offset]
+                                                                                   : llmax(0, llmin(mBoxStartCol, mBoxEndCol));
+                const S32 text_len = (S32)getWText().size();
+                const S32 start = llclamp(mLineInfoList[last].mDocIndexStart, 0, text_len);
+                S32 end = llclamp(mLineInfoList[last].mDocIndexEnd, start, text_len);
+                if (end > start && getWText()[end - 1] == L'\n')
+                {
+                    --end;
+                }
+                setCursorPos(llmin(start + col, end));
+            }
             clearBoxSelection();
         }
     }
@@ -3486,17 +3629,24 @@ void LLScriptEditor::paste()
         p_pos = nl + 1;
     }
 
-    if (paste_lines.size() <= 1)
-    {
-        replaceBoxSelection(paste_lines.empty() ? LLWString() : paste_lines[0], false, false);
-        return;
-    }
-
     const S32 max_idx = (S32)mLineInfoList.size() - 1;
     const S32 min_line = llclamp(llmin(mBoxStartLine, mBoxEndLine), 0, max_idx);
     const S32 max_line = llclamp(llmax(mBoxStartLine, mBoxEndLine), 0, max_idx);
     const S32 min_col = llmax(0, llmin(mBoxStartCol, mBoxEndCol));
     const S32 max_col = llmax(0, llmax(mBoxStartCol, mBoxEndCol));
+    const S32 caret_count = max_line - min_line + 1;
+
+    // A newline at the very end ends the last line rather than adding one more line than there are carets
+    if ((S32)paste_lines.size() > caret_count && paste_lines.back().empty())
+    {
+        paste_lines.pop_back();
+    }
+
+    if (paste_lines.size() <= 1)
+    {
+        replaceBoxSelection(paste_lines.empty() ? LLWString() : paste_lines[0], false, false);
+        return;
+    }
 
     const LLWString& text = getWText();
     const S32 text_len = (S32)text.size();
@@ -3506,6 +3656,35 @@ void LLScriptEditor::paste()
     if (block_end > max_line_start && text[block_end - 1] == L'\n')
     {
         --block_end;
+    }
+
+    if ((S32)paste_lines.size() > caret_count)
+    {
+        // More lines than carets: paste the text once, at the last caret, instead of dropping lines
+        const S32 last_len = block_end - max_line_start;
+        S32 from = llmin(min_col, last_len);
+        S32 to = llmin(max_col, last_len);
+        if (!mBoxPerLineCols.empty())
+        {
+            const S32 last_offset = caret_count - 1;
+            from = to = llmin(last_offset < (S32)mBoxPerLineCols.size() ? mBoxPerLineCols[last_offset] : min_col, last_len);
+        }
+        S32 at = max_line_start + from;
+        if (to > from)
+        {
+            // A box with a width is emptied on every line first, as typing over it does. The last
+            // caret moves back by what the lines above it lost (the line layout is not current
+            // again before the paste, so this is counted from the text's length).
+            replaceBoxSelection(LLWString(), false, false);
+            const S32 lost = text_len - (S32)getWText().size();
+            at -= llmax(0, lost - (to - from));
+        }
+        clearBoxSelection();
+        setCursorPos(at);
+        mSelectionStart = at;
+        mSelectionEnd = at;
+        LLTextEditor::paste();
+        return;
     }
 
     const LLWString block = text.substr(block_start, block_end - block_start);
@@ -3622,6 +3801,12 @@ void LLScriptEditor::deselect()
 {
     clearBoxSelection();
     LLTextEditor::deselect();
+}
+
+void LLScriptEditor::selectAll()
+{
+    clearBoxSelection();
+    LLTextEditor::selectAll();
 }
 
 void LLScriptEditor::clearBoxSelection()
