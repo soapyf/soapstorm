@@ -133,6 +133,30 @@ private:
         LLColor4    color;
         LLKeywordToken::ETokenType type;
         bool        exact_prefix;
+        bool        context_boost;
+    };
+
+    enum class ListRuleFamily
+    {
+        None,
+        PrimSet,
+        PrimGet,
+        Particles,
+        Camera,
+        Http,
+        GltfOverride,
+        ObjectDetails,
+        ParcelDetails
+    };
+
+    struct ListRuleContext
+    {
+        ListRuleFamily family = ListRuleFamily::None;
+        std::string fn_name;
+        std::string rule_name;
+        std::vector<const char*> params;
+        S32 arg_idx = 0;
+        std::string first_rule_arg;
     };
 
     void    drawLineNumbers();
@@ -147,6 +171,10 @@ private:
     void    updateAutocomplete();
     void    dismissAutocomplete();
     bool    acceptAutocomplete();
+    bool    resolveListRuleContext(S32 cursor,
+                                   S32 active_bracket_pos,
+                                   const std::string& fn_utf8,
+                                   ListRuleContext& out_ctx) const;
     void    updateFoldRegions();
     void    rebuildHiddenLines();
     bool    toggleFoldAtLine(S32 doc_line_num);
