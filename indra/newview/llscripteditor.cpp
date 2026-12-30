@@ -1202,10 +1202,28 @@ void LLScriptEditor::updateUserSymbols()
             // SLua: `local <ident>` / `local function <ident>` / `function <ident>`
             if (prev_word == sKwFunction)
             {
+                LLWString sig_args = sParens;
+                const S32 after = skip_ws_and_comments(i + 1);
+                if (after < len && text[after] == L'(')
+                {
+                    S32 p = after + 1;
+                    S32 depth = 1;
+                    while (p < len && depth > 0)
+                    {
+                        if (text[p] == L'(') ++depth;
+                        else if (text[p] == L')') --depth;
+                        ++p;
+                    }
+                    const S32 sig_len = llmin(80, p - after);
+                    if (sig_len > 0)
+                    {
+                        sig_args = text.substr(after, sig_len);
+                    }
+                }
                 UserSymbol sym;
                 sym.name = word;
                 sym.type_name = sKwFunction;
-                sym.tooltip = sFnPrefix + word + sParens;
+                sym.tooltip = sFnPrefix + word + sig_args;
                 sym.decl_pos = word_start;
                 sym.scope_start = scopes.empty() ? 0 : scopes.back().open_pos;
                 sym.scope_end = scopes.empty() ? S32_MAX : scopes.back().close_pos;
@@ -1901,6 +1919,7 @@ void LLScriptEditor::updateAutocomplete()
                 }
                 if (rule_ctx.family == ListRuleFamily::None)
                 {
+                    LLWString fn_sig;
                     for (LLKeywords::keyword_iterator_t it = keywordsBegin(); it != keywordsEnd(); ++it)
                     {
                         const LLKeywordToken* tok = it->second;
@@ -1908,31 +1927,46 @@ void LLScriptEditor::updateAutocomplete()
                             (tok->getType() == LLKeywordToken::TT_FUNCTION || tok->getType() == LLKeywordToken::TT_EVENT) &&
                             tok->getToken() == fn_w)
                         {
-                            LLWString sig = tok->getToolTip();
-                            const size_t lp = sig.find(L'(');
-                            const size_t rp = (lp != LLWString::npos) ? sig.find(L')', lp + 1) : LLWString::npos;
-                            if (lp != LLWString::npos && rp != LLWString::npos && rp > lp + 1)
-                            {
-                                LLWString params_str = sig.substr(lp + 1, rp - lp - 1);
-                                S32 cur_idx = 0;
-                                size_t pos = 0;
-                                while (cur_idx < param_idx && pos < params_str.size())
-                                {
-                                    const size_t comma = params_str.find(L',', pos);
-                                    if (comma == LLWString::npos) { pos = params_str.size(); break; }
-                                    pos = comma + 1;
-                                    ++cur_idx;
-                                }
-                                if (cur_idx == param_idx && pos < params_str.size())
-                                {
-                                    const size_t comma = params_str.find(L',', pos);
-                                    LLWString pslice = params_str.substr(pos, (comma == LLWString::npos) ? LLWString::npos : (comma - pos));
-                                    LLWStringUtil::trim(pslice);
-                                    const size_t sp = pslice.find(L' ');
-                                    expected_param_type = (sp != LLWString::npos) ? pslice.substr(0, sp) : pslice;
-                                }
-                            }
+                            fn_sig = tok->getToolTip();
                             break;
+                        }
+                    }
+                    if (fn_sig.empty())
+                    {
+                        updateUserSymbols();
+                        for (const UserSymbol& sym : mUserSymbols)
+                        {
+                            if (sym.is_function && sym.name == fn_w)
+                            {
+                                fn_sig = sym.tooltip;
+                                break;
+                            }
+                        }
+                    }
+                    if (!fn_sig.empty())
+                    {
+                        const size_t lp = fn_sig.find(L'(');
+                        const size_t rp = (lp != LLWString::npos) ? fn_sig.find(L')', lp + 1) : LLWString::npos;
+                        if (lp != LLWString::npos && rp != LLWString::npos && rp > lp + 1)
+                        {
+                            LLWString params_str = fn_sig.substr(lp + 1, rp - lp - 1);
+                            S32 cur_idx = 0;
+                            size_t pos = 0;
+                            while (cur_idx < param_idx && pos < params_str.size())
+                            {
+                                const size_t comma = params_str.find(L',', pos);
+                                if (comma == LLWString::npos) { pos = params_str.size(); break; }
+                                pos = comma + 1;
+                                ++cur_idx;
+                            }
+                            if (cur_idx == param_idx && pos < params_str.size())
+                            {
+                                const size_t comma = params_str.find(L',', pos);
+                                LLWString pslice = params_str.substr(pos, (comma == LLWString::npos) ? LLWString::npos : (comma - pos));
+                                LLWStringUtil::trim(pslice);
+                                const size_t sp = pslice.find(L' ');
+                                expected_param_type = (sp != LLWString::npos) ? pslice.substr(0, sp) : pslice;
+                            }
                         }
                     }
                 }
@@ -2790,6 +2824,18 @@ void LLScriptEditor::drawParameterHint()
                 sig = sig.substr(0, nl);
             }
             break;
+        }
+    }
+    if (sig.empty())
+    {
+        updateUserSymbols();
+        for (const UserSymbol& sym : mUserSymbols)
+        {
+            if (sym.is_function && sym.name == func_name)
+            {
+                sig = sym.tooltip;
+                break;
+            }
         }
     }
 
