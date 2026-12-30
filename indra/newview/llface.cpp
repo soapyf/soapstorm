@@ -964,6 +964,10 @@ LLVector2 LLFace::surfaceToTexture(LLVector2 surface_coord, const LLVector4a& po
 // by planarProjection(). This is needed to match planar texgen parameters.
 void LLFace::getPlanarProjectedParams(LLQuaternion* face_rot, LLVector3* face_pos, F32* scale) const
 {
+    *face_rot = LLQuaternion::DEFAULT;
+    *face_pos = LLVector3::zero;
+    *scale = 1.f;
+
     const LLMatrix4& vol_mat = getWorldMatrix();
     if( ! getViewerObject() )
     {
@@ -982,26 +986,47 @@ void LLFace::getPlanarProjectedParams(LLQuaternion* face_rot, LLVector3* face_po
         return;
     }
 
+    *face_rot = vol_mat.quaternion();
+    *face_pos = vol_mat.getTranslation();
+
     const LLVolumeFace& vf = getViewerObject()->getVolume()->getVolumeFace(mTEOffset);
-    if (! (vf.mNormals && vf.mTangents))
+    if (!vf.mNormals || !vf.mCenter)
     {
         return;
     }
     const LLVector4a& normal4a = *vf.mNormals;
-    const LLVector4a& tangent  = *vf.mTangents;
 
     LLVector4a binormal4a;
-    binormal4a.setCross3(normal4a, tangent);
-    binormal4a.mul(tangent.getF32ptr()[3]);
+    if (vf.mTangents)
+    {
+        const LLVector4a& tangent = *vf.mTangents;
+        binormal4a.setCross3(normal4a, tangent);
+        binormal4a.mul(tangent.getF32ptr()[3]);
+    }
+    else
+    {
+        // Mesh/prim faces without cached tangents still have normals; build an orthogonal tangent fallback.
+        LLVector3 n(normal4a.getF32ptr());
+        n.normalize();
+        LLVector3 ref = (fabsf(n.mV[VZ]) < 0.9f) ? LLVector3::z_axis : LLVector3::x_axis;
+        LLVector3 b = n % ref;
+        b.normalize();
+        binormal4a.load3(b.mV);
+    }
 
     LLVector2 projected_binormal;
     planarProjection(projected_binormal, normal4a, *vf.mCenter, binormal4a);
     projected_binormal -= LLVector2(0.5f, 0.5f); // this normally happens in xform()
-    *scale = projected_binormal.length();
+    F32 proj_len = projected_binormal.length();
+    if (proj_len <= F_APPROXIMATELY_ZERO)
+    {
+        return;
+    }
+    *scale = proj_len;
     // rotate binormal to match what planarProjection() thinks it is,
     // then find rotation from that:
-    projected_binormal.normalize();
-    F32 ang = acos(projected_binormal.mV[VY]);
+    projected_binormal *= (1.f / proj_len);
+    F32 ang = acos(llclamp(projected_binormal.mV[VY], -1.f, 1.f));
     ang = (projected_binormal.mV[VX] < 0.f) ? -ang : ang;
 
     //VECTORIZE THIS
@@ -1010,7 +1035,6 @@ void LLFace::getPlanarProjectedParams(LLQuaternion* face_rot, LLVector3* face_po
     binormal.rotVec(ang, normal);
     LLQuaternion local_rot( binormal % normal, binormal, normal );
     *face_rot = local_rot * vol_mat.quaternion();
-    *face_pos = vol_mat.getTranslation();
 }
 
 // Returns the necessary texture transform to align this face's TE to align_to's TE
@@ -1105,7 +1129,10 @@ bool LLFace::calcAlignedPlanarTE(const LLFace* align_to,  LLVector2* res_st_offs
     res_st_offset->mV[VX] -= (S32)res_st_offset->mV[VX];
     res_st_offset->mV[VY] -= (S32)res_st_offset->mV[VY];
 
-    st_scale /= this_proj_scale;
+    if (this_proj_scale > F_APPROXIMATELY_ZERO)
+    {
+        st_scale /= this_proj_scale;
+    }
     *res_st_scale = (LLVector2)st_scale;
     return true;
 }
@@ -1183,7 +1210,10 @@ bool LLFace::calcAlignedPlanarGLTF(
     tex_res_st_offset.mV[VX] -= (S32)tex_res_st_offset.mV[VX];
     tex_res_st_offset.mV[VY] -= (S32)tex_res_st_offset.mV[VY];
 
-    st_scale /= this_proj_scale;
+    if (this_proj_scale > F_APPROXIMATELY_ZERO)
+    {
+        st_scale /= this_proj_scale;
+    }
 
     // Convert aligned legacy TE transform back to GLTF transform
     LLGLTFMaterial::convertTextureTransformToPBR(
