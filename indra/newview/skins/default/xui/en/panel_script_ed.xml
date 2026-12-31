@@ -348,7 +348,7 @@
     length="1"
     follows="left|top|right|bottom"
     font="Scripting"
-     height="376"
+     height="324"
     ignore_tab="false"
     layout="topleft"
      max_length="262144"
@@ -375,6 +375,16 @@
     layout="topleft"
     name="lsl errors"
      width="487" />
+  <!-- <SS:LiveCheck> the editor's own check, listed apart from the simulator's errors -->
+  <scroll_list
+    top_pad="4"
+    left="0"
+    follows="left|right|bottom"
+    height="48"
+    layout="topleft"
+    name="lsl live check"
+     width="487" />
+  <!-- </SS:LiveCheck> -->
   <combo_box
     follows="left|bottom"
     height="23"

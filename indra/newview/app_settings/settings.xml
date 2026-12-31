@@ -29087,6 +29087,30 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
+    <!-- <SS:LiveCheck> -->
+    <key>SSTScriptLiveCheck</key>
+    <map>
+      <key>Comment</key>
+      <string>Check LSL scripts in the script editor while typing: errors and warnings underlined and listed apart from the simulator's compile errors (the simulator's compiler has the last word)</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>SSTScriptLiveCheckWarnings</key>
+    <map>
+      <key>Comment</key>
+      <string>The script editor's live check shows warnings too (unused names, unreachable code...), not only errors</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <!-- </SS:LiveCheck> -->
     <key>FSScriptingFontName</key>
     <map>
       <key>Comment</key>

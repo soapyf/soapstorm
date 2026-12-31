@@ -344,6 +344,7 @@ void LLScriptEditor::draw()
     {
         drawMinimap();
     }
+    drawLiveCheck(); // <SS:LiveCheck/>
     drawParameterHint();
     drawAutocompletePopup();
 
@@ -4450,6 +4451,7 @@ bool LLScriptEditor::handleHover(S32 x, S32 y, MASK mask)
         setToolTip(LLStringUtil::null);
         mHasErrorTooltip = false;
     }
+    updateLiveCheckTooltip(x, y); // <SS:LiveCheck/>
 
     mHoveredFoldLine = getFoldLineAtPos(x, y);
     if (mHoveredFoldLine >= 0)

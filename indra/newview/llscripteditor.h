@@ -29,6 +29,7 @@
 #define LL_SCRIPTEDITOR_H
 
 #include "lltexteditor.h"
+#include "sstlsllivecheck.h" // <SS:LiveCheck/>
 #include <cstddef>
 
 class LLScriptEditor : public LLTextEditor
@@ -86,6 +87,10 @@ public:
 
     void    setCompileErrors(const std::vector<CompileError>& errors);
     void    clearCompileErrors();
+    // <SS:LiveCheck> the live check's findings and the text it checked
+    // (drawn and hovered in sstscriptlivecheck.cpp)
+    void    setLiveCheckFindings(const LLWString& checked_text, std::vector<SSTLiveCheck::Finding> findings);
+    // </SS:LiveCheck>
     void    refreshThemeColors();
     void    applySyntaxSegments(const LLWString& text, const LLKeywords::segment_ops_t& ops);
 
@@ -228,6 +233,17 @@ private:
 
     // <FS:Ansariel> Show keyword help on F1
     bool handleKeyHere(KEY key, MASK mask) override;
+
+    // <SS:LiveCheck>
+    void    drawLiveCheck();
+    void    updateLiveCheckTooltip(S32 x, S32 y);
+    bool    getLiveFindingSpan(const SSTLiveCheck::Finding& finding, S32& start, S32& end);
+    std::vector<SSTLiveCheck::Finding> mLiveFindings;
+    LLWString   mLiveCheckText;
+    SSTLiveCheck::Delta mLiveCheckDelta;
+    S32         mLiveCheckDeltaGeneration = -1;
+    bool        mHasLiveCheckTooltip = false;
+    // </SS:LiveCheck>
 
     LLKeywords  mKeywordsLua;
     LLKeywords  mKeywordsLSL;
